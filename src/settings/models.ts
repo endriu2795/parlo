@@ -40,8 +40,11 @@ export const previewReady = (model: WhisperModel, liveMode: string | undefined) 
 
 export function calibrationLabel(health: Health | null, modelId: string, computeMode: Settings["compute_mode"]) {
   const calibrated = health?.acceleration?.models[modelId];
-  if (computeMode !== "cpu") return calibrated?.label;
-  return calibrated?.results
-    ?.filter(result => result.plan.device.toLowerCase() === "cpu")
-    .sort((a, b) => a.inference_seconds - b.inference_seconds)[0]?.label;
+  const label = computeMode === "cpu"
+    ? calibrated?.results
+      ?.filter(result => result.plan.device.toLowerCase() === "cpu")
+      .sort((a, b) => a.inference_seconds - b.inference_seconds)[0]?.label
+    : calibrated?.label;
+  // Older calibration files can contain the separator misdecoded once or twice.
+  return label?.replace(/ (?:\u00c3\u201a)?\u00c2\u00b7 /g, " · ");
 }
