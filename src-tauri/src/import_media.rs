@@ -57,7 +57,7 @@ pub(crate) fn import_file(
         crate::updates::ensure_not_installing(app)?;
         if settings.keep_audio { std::fs::write(directory.join("keep-audio"), b"").map_err(|e| e.to_string())?; }
         let title = title.chars().take(120).collect::<String>();
-        let now = chrono::Utc::now().to_rfc3339();
+        let now = crate::dates::utc_now();
         {
             let mut db = state.db.guard();
             let transaction = db.transaction().map_err(|e| e.to_string())?;

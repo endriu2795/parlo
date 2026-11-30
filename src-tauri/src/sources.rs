@@ -509,8 +509,8 @@ pub fn call_mention(title: &str, created_at: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ");
     let title = if title.is_empty() { "Call".to_string() } else { title };
-    match chrono::DateTime::parse_from_rfc3339(created_at) {
-        Ok(date) => format!("@«{title} · {}»", date.with_timezone(&chrono::Local).format("%d/%m/%Y")),
+    match created_at.parse::<jiff::Timestamp>() {
+        Ok(date) => format!("@«{title} · {}»", date.to_zoned(jiff::tz::TimeZone::system()).strftime("%d/%m/%Y")),
         Err(_) => format!("@«{title}»"),
     }
 }
@@ -1079,7 +1079,8 @@ mod tests {
     #[test]
     fn call_mentions_match_the_frontend_label_and_ignore_files() {
         let created = "2026-11-12T10:30:00+00:00";
-        let local = chrono::DateTime::parse_from_rfc3339(created).unwrap().with_timezone(&chrono::Local).format("%d/%m/%Y");
+        let date = created.parse::<jiff::Timestamp>().unwrap().to_zoned(jiff::tz::TimeZone::system());
+        let local = date.strftime("%d/%m/%Y");
         let label = call_mention("  Cliente «Rossi»\n kickoff ", created);
         assert_eq!(label, format!("@«Cliente Rossi kickoff · {local}»"));
         assert_eq!(call_mention("«»", "non è una data"), "@«Call»");

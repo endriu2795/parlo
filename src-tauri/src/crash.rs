@@ -28,7 +28,7 @@ fn write(info: &std::panic::PanicHookInfo) {
     let _ = writeln!(
         file,
         "=== {} · versione {} · thread {}\n{info}\n{}\n",
-        chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+        jiff::Zoned::now().strftime("%Y-%m-%d %H:%M:%S"),
         env!("CARGO_PKG_VERSION"),
         thread.name().unwrap_or("senza nome"),
         std::backtrace::Backtrace::force_capture()

@@ -60,7 +60,7 @@ pub fn parse(value: &serde_json::Value, id: &str) -> Result<Option<Catalog>, Str
     }
     Ok(Some(Catalog {
         models: cleaned,
-        checked_at: chrono::Utc::now().to_rfc3339(),
+        checked_at: crate::dates::utc_now(),
         cli_version: data["claude_code_version"].as_str().map(String::from),
     }))
 }

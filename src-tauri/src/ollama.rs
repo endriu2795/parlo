@@ -185,7 +185,7 @@ fn parse_catalog(value: &Value) -> Result<Catalog> {
     models.sort_by(|a, b| a.value.cmp(&b.value));
     Ok(Catalog {
         models,
-        checked_at: chrono::Utc::now().to_rfc3339(),
+        checked_at: crate::dates::utc_now(),
         cli_version: None,
     })
 }

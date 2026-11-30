@@ -345,7 +345,7 @@ pub fn models(settings: &Settings, directory: &Path) -> Result<Catalog> {
     }
     Ok(Catalog {
         models,
-        checked_at: chrono::Utc::now().to_rfc3339(),
+        checked_at: crate::dates::utc_now(),
         cli_version: None,
     })
 }

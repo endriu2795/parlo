@@ -479,8 +479,8 @@ pub fn models(manager: &AuthManager, settings: &Settings, directory: &Path, refr
         .filter(|models| !models.is_empty())
         .map(|models| Catalog {
             models,
-            checked_at: modified.map(chrono::DateTime::<chrono::Utc>::from)
-                .unwrap_or_else(chrono::Utc::now).to_rfc3339(),
+            checked_at: modified.and_then(|time| jiff::Timestamp::try_from(time).ok())
+                .map(crate::dates::format_utc).unwrap_or_else(crate::dates::utc_now),
             cli_version: None,
         });
     if !refresh {
@@ -507,7 +507,7 @@ pub fn models(manager: &AuthManager, settings: &Settings, directory: &Path, refr
     save_catalog(directory, &session)?;
     Ok(Catalog {
         models: parse_models(&session)?,
-        checked_at: chrono::Utc::now().to_rfc3339(),
+        checked_at: crate::dates::utc_now(),
         cli_version: init["agentInfo"]["version"].as_str().map(str::to_owned),
     })
 }

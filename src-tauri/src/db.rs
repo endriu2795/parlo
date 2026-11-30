@@ -1,5 +1,5 @@
 use crate::model::*;
-use chrono::{Months, Utc};
+use jiff::Timestamp;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 type Result<T> = std::result::Result<T, String>;
@@ -247,7 +247,7 @@ pub fn page_filtered(
     conn: &Connection, query: &str, limit: usize, date_from: Option<&str>,
     date_to: Option<&str>, tags: &[String], slice: ArchiveSlice<'_>,
 ) -> Result<CallPage> {
-    let parse=|date:Option<&str>| date.map(chrono::DateTime::parse_from_rfc3339).transpose().map_err(|_|"Intervallo di date non valido".to_string());
+    let parse=|date:Option<&str>| date.map(str::parse::<Timestamp>).transpose().map_err(|_|"Intervallo di date non valido".to_string());
     let from=parse(date_from)?;
     let to=parse(date_to)?;
     if from.zip(to).is_some_and(|(from,to)|from>=to) {return Err("La data iniziale deve precedere quella finale".into());}
@@ -428,7 +428,7 @@ pub fn create_with_origin(conn: &Connection, id: &str, title: &str, date: &str, 
 pub fn create_shared_chat(conn: &mut Connection, source: &str, publisher: &str, title: &str) -> Result<String> {
     let id = uuid::Uuid::new_v4().to_string();
     let tx = conn.transaction().map_err(err)?;
-    create_with_origin(&tx, &id, title, &Utc::now().to_rfc3339(), "shared_chat")?;
+    create_with_origin(&tx, &id, title, &crate::dates::utc_now(), "shared_chat")?;
     status(&tx, &id, "ready", None, None)?;
     tx.execute("INSERT INTO shared_chat_links(source_id,publisher_id,call_id) VALUES(?1,?2,?3)", params![source,publisher,id]).map_err(err)?;
     tx.commit().map_err(err)?;
@@ -526,16 +526,15 @@ pub fn delete(conn: &mut Connection, id: &str) -> Result<()> {
         .map_err(err)?;
     Ok(())
 }
-pub fn retention_cutoff(months: u32) -> Result<Option<chrono::DateTime<Utc>>> {
+pub fn retention_cutoff(months: u32) -> Result<Option<Timestamp>> {
     if months == 0 { return Ok(None); }
-    Utc::now()
-        .checked_sub_months(Months::new(months))
+    crate::dates::subtract_utc_months(Timestamp::now(), months)
         .map(Some)
-        .ok_or_else(|| "Scadenza non valida".into())
+        .map_err(|_| "Scadenza non valida".into())
 }
 pub fn expired(conn: &Connection, months: u32) -> Result<Vec<String>> {
     let Some(cutoff) = retention_cutoff(months)? else { return Ok(Vec::new()); };
-    let cutoff = cutoff.to_rfc3339();
+    let cutoff = crate::dates::format_utc(cutoff);
     let mut stmt = conn.prepare("SELECT id FROM calls WHERE created_at < ?1 AND status NOT IN ('recording','pending','processing','finalizing')").map_err(err)?;
     let result = stmt
         .query_map([cutoff], |r| r.get::<_, String>(0))
@@ -553,7 +552,7 @@ pub fn active_call_ids(conn: &Connection) -> Result<std::collections::HashSet<St
 pub fn append_message(conn: &Connection, id: &str, role: &str, content: &str) -> Result<()> {
     conn.execute(
         "INSERT INTO messages(call_id,role,content,created_at) VALUES(?1,?2,?3,?4)",
-        params![id, role, content, Utc::now().to_rfc3339()],
+        params![id, role, content, crate::dates::utc_now()],
     )
     .map_err(err)?;
     Ok(())
@@ -577,7 +576,7 @@ pub fn append_response(conn: &Connection, id: &str, content: &str, model: &str) 
             id,
             content,
             if model.is_empty() { None } else { Some(model) },
-            Utc::now().to_rfc3339()
+            crate::dates::utc_now()
         ],
     )
     .map_err(err)?;
@@ -884,14 +883,14 @@ mod tests {
         let c = memory();
         create(&c, "time-test", "Call", "2026-10-24T10:00:00Z").unwrap();
         c.execute("INSERT INTO messages(call_id,role,content) VALUES('time-test','user','Legacy')", []).unwrap();
-        let before = Utc::now();
+        let before = Timestamp::now();
         append_message(&c, "time-test", "user", "Domanda").unwrap();
         append_response(&c, "time-test", "Risposta", "test-model").unwrap();
-        let after = Utc::now();
+        let after = Timestamp::now();
         let messages = detail(&c, "time-test").unwrap().messages;
         assert!(messages[0].created_at.is_none());
         for message in &messages[1..] {
-            let sent = chrono::DateTime::parse_from_rfc3339(message.created_at.as_ref().unwrap()).unwrap();
+            let sent = message.created_at.as_ref().unwrap().parse::<Timestamp>().unwrap();
             assert!(sent >= before && sent <= after);
         }
         assert_eq!(detail(&c, "time-test").unwrap().messages[1].created_at, messages[1].created_at);
@@ -1033,7 +1032,7 @@ mod tests {
         let id = uuid::Uuid::new_v4().to_string();
         {
             let mut conn = open(&path).unwrap();
-            create(&conn, &id, "Call silenziosa", &Utc::now().to_rfc3339()).unwrap();
+            create(&conn, &id, "Call silenziosa", &crate::dates::utc_now()).unwrap();
             store_segments(&mut conn, &id, &[]).unwrap();
         }
         {

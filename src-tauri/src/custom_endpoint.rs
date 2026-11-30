@@ -518,7 +518,7 @@ pub fn catalog(settings: &Settings) -> crate::catalog::Catalog {
         models: if model.is_empty() { vec![] } else { vec![crate::catalog::ModelInfo {
             value: model.clone(), display_name: model.clone(), description: String::new(), resolved_model: None,
         }] },
-        checked_at: chrono::Utc::now().to_rfc3339(),
+        checked_at: crate::dates::utc_now(),
         cli_version: None,
     }
 }

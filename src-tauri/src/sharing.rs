@@ -1,5 +1,6 @@
 use crate::{db, model, LockExt, Result, Shared};
 use base64::{engine::general_purpose::STANDARD, Engine};
+use jiff::{tz::TimeZone, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -69,11 +70,11 @@ fn filename_part(value: &str, max_bytes: usize, fallback: &str) -> String {
 }
 
 fn filename(info: &SharedTranscript, id: Uuid) -> Result<String> {
-    let date = chrono::DateTime::parse_from_rfc3339(&info.created_at)
-        .map_err(|_| "Data della trascrizione non valida.")?.with_timezone(&chrono::Local);
+    let date = info.created_at.parse::<Timestamp>()
+        .map_err(|_| "Data della trascrizione non valida.")?.to_zoned(TimeZone::system());
     let publisher = filename_part(&info.publisher, 48, "PARLO");
     let title = filename_part(&info.title, 72, "Trascrizione");
-    Ok(format!("{} - {publisher} - {title} [parlo-{id}].md", date.format("%Y-%m-%d %H-%M")))
+    Ok(format!("{} - {publisher} - {title} [parlo-{id}].md", date.strftime("%Y-%m-%d %H-%M")))
 }
 
 fn publication_id(name: &str) -> Option<Uuid> {
@@ -185,8 +186,8 @@ fn shared_header(folder: &Path, path: &Path, id: Uuid) -> Option<(SharedTranscri
     let encoded = line.trim_end().strip_prefix(HEADER)?.strip_suffix(" -->")?;
     let info: SharedTranscript = serde_json::from_slice(&STANDARD.decode(encoded).ok()?).ok()?;
     if info.id != id.to_string() || Uuid::parse_str(&info.publisher_id).is_err()
-        || chrono::DateTime::parse_from_rfc3339(&info.published_at).is_err()
-        || chrono::DateTime::parse_from_rfc3339(&info.created_at).is_err() {
+        || info.published_at.parse::<Timestamp>().is_err()
+        || info.created_at.parse::<Timestamp>().is_err() {
         return None;
     }
     Some((info, reader))
@@ -257,7 +258,7 @@ pub fn schedule_title_sync(app: &tauri::AppHandle, state: &Shared, id: Option<St
     });
 }
 
-fn expire_publications(folder: &Path, own: Uuid, cutoff: chrono::DateTime<chrono::Utc>, active: &HashSet<String>) -> Result<()> {
+fn expire_publications(folder: &Path, own: Uuid, cutoff: Timestamp, active: &HashSet<String>) -> Result<()> {
     if !folder.is_absolute() { return Err("La cartella di condivisione non è disponibile.".into()); }
     let folder = match folder.canonicalize() {
         Ok(folder) => folder,
@@ -269,7 +270,7 @@ fn expire_publications(folder: &Path, own: Uuid, cutoff: chrono::DateTime<chrono
     for (id, path) in publications(&folder)? {
         let Some((info, reader)) = shared_header(&folder, &path, id) else { continue; };
         if info.publisher_id != own || active.contains(&info.id) { continue; }
-        let Ok(created) = chrono::DateTime::parse_from_rfc3339(&info.created_at) else { continue; };
+        let Ok(created) = info.created_at.parse::<Timestamp>() else { continue; };
         if created >= cutoff { continue; }
         drop(reader);
         if let Err(error) = fs::remove_file(&path) {
@@ -455,7 +456,7 @@ fn webhook_fingerprint(url: &str) -> String {
 
 fn record_channel(conn: &rusqlite::Connection, id: &str, destination: &str, fingerprint: &str) -> Result<()> {
     conn.execute("INSERT INTO channel_publications(call_id,destination,webhook_hash,published_at) VALUES(?1,?2,?3,?4) ON CONFLICT(call_id,destination,webhook_hash) DO UPDATE SET published_at=excluded.published_at",
-        rusqlite::params![id, destination, fingerprint, chrono::Utc::now().to_rfc3339()])
+        rusqlite::params![id, destination, fingerprint, crate::dates::utc_now()])
         .map_err(|_| "Trascrizione inviata, ma stato di condivisione non salvato.".to_string())?;
     Ok(())
 }
@@ -527,7 +528,7 @@ fn prepare(conn: &rusqlite::Connection, sharing: &Sharing, id: &str) -> Result<(
     let text = format!("Pubblicato da {publisher}\n\n{}", model::markdown(&detail.call, &detail.segments));
     let info = SharedTranscript {
         id: detail.call.id, publisher_id, publisher, title: detail.call.title,
-        created_at: detail.call.created_at, published_at: chrono::Utc::now().to_rfc3339(),
+        created_at: detail.call.created_at, published_at: crate::dates::utc_now(),
         duration_ms: Some(detail.call.duration_ms),
     };
     Ok((info, text))
@@ -546,7 +547,7 @@ fn publish_folder(state: &Shared, id: &str, automatic_folder: Option<&str>) -> R
         (config, info, text)
     };
     if config.sharing.expire_with_archive {
-        let created = chrono::DateTime::parse_from_rfc3339(&info.created_at).map_err(|_| "Data della trascrizione non valida.")?;
+        let created = info.created_at.parse::<Timestamp>().map_err(|_| "Data della trascrizione non valida.")?;
         if db::retention_cutoff(config.retention_months)?.is_some_and(|cutoff| created < cutoff) {
             return Err("La trascrizione ha superato la scadenza dell’archivio.".into());
         }

@@ -513,13 +513,13 @@ fn media(message: &Value) -> Option<Media<'_>> {
         .unwrap_or_else(|| {
             let date = message["date"]
                 .as_i64()
-                .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
-                .map(|date| date.with_timezone(&chrono::Local))
-                .unwrap_or_else(chrono::Local::now);
+                .and_then(|seconds| jiff::Timestamp::from_second(seconds).ok())
+                .map(|date| date.to_zoned(jiff::tz::TimeZone::system()))
+                .unwrap_or_else(jiff::Zoned::now);
             format!(
                 "{} {}",
                 tr("Trascrizione Telegram del", "Telegram transcript from"),
-                date.format("%d/%m/%Y, %H:%M")
+                date.strftime("%d/%m/%Y, %H:%M")
             )
         });
     Some(Media {

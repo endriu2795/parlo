@@ -503,7 +503,7 @@ fn capture(app: &tauri::AppHandle, state: &Shared, drawing: Drawing, monitor: ta
             .start
             .elapsed()
             .as_millis() as i64;
-        let created_at = chrono::Utc::now().to_rfc3339();
+        let created_at = crate::dates::utc_now();
         let (width, height, mut pixels) = native_capture(&monitor)?;
         restore_controls();
         restored = true;

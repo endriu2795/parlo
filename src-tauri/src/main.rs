@@ -12,6 +12,7 @@ mod catalog;
 mod ollama;
 mod connectors;
 mod activity;
+mod dates;
 mod db;
 mod diagnostics;
 mod export;
@@ -534,10 +535,10 @@ fn start_with_region(app: &tauri::AppHandle, state: &Shared, region: Option<vide
         std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
         std::fs::write(dir.join("keep-audio"), b"").map_err(|e|e.to_string())?;
     }
-    let now = chrono::Utc::now();
+    let now = dates::utc_now();
     let info = Capture {
         id: id.clone(),
-        started_at: now.to_rfc3339(),
+        started_at: now.clone(),
         microphone: settings.microphone,
         system_audio: settings.system_audio,
     };
@@ -556,8 +557,8 @@ fn start_with_region(app: &tauri::AppHandle, state: &Shared, region: Option<vide
             return Err(error);
         }
     }
-    let title = format!("Call — {}", chrono::Local::now().format("%d/%m/%Y, %H:%M"));
-    if let Err(e) = db::create(&state.db.guard(), &id, &title, &now.to_rfc3339()) {
+    let title = format!("Call — {}", jiff::Zoned::now().strftime("%d/%m/%Y, %H:%M"));
+    if let Err(e) = db::create(&state.db.guard(), &id, &title, &now) {
         let _ = recording.finish();
         let _ = remove_audio(state, &id);
         return Err(e);
@@ -1401,7 +1402,7 @@ mod lifecycle_tests {
         std::fs::create_dir_all(root.join("temporary")).unwrap();
         let state=AppState{db:Mutex::new(db::open(&root.join("archive.sqlite")).unwrap()),status:Mutex::new(Status::default()),recorder:Mutex::new(None),operation:Mutex::new(()),data_dir:root.clone(),processing: Default::default(),engine:Mutex::new(None),live_engine:Mutex::new(None),live_process:Mutex::new(None),chat_control:Default::default(),shortcut_capture:Default::default(),provision:Default::default(),auth:Default::default(),codex_auth:Default::default(),gemini_auth:Default::default(),catalog:Mutex::new(None)};
         let retained=uuid::Uuid::new_v4().to_string();let discarded=uuid::Uuid::new_v4().to_string();let expired=uuid::Uuid::new_v4().to_string();
-        for (id,keep,date) in [(&retained,true,chrono::Utc::now().to_rfc3339()),(&discarded,false,chrono::Utc::now().to_rfc3339()),(&expired,true,"2020-01-01T00:00:00+00:00".into())] {
+        for (id,keep,date) in [(&retained,true,dates::utc_now()),(&discarded,false,dates::utc_now()),(&expired,true,"2020-01-01T00:00:00+00:00".into())] {
             db::create(&state.db.guard(),id,"Synthetic test",&date).unwrap();
             db::status(&state.db.guard(),id,"finalizing",None,None).unwrap();
             let dir = temp_dir(&state, id).unwrap();
@@ -1446,7 +1447,7 @@ mod lifecycle_tests {
         let mut settings = Settings::default(); settings.theme="light".into(); settings.retention_months=12; settings.language="en".into();
         db::save_settings(&conn, &settings).unwrap();
         for id in [READY_FIXTURE, FINAL_FIXTURE, BUSY_FIXTURE] {
-            db::create(&conn, id, "Crash fixture", &chrono::Utc::now().to_rfc3339()).unwrap();
+            db::create(&conn, id, "Crash fixture", &dates::utc_now()).unwrap();
             let audio = root.join("temporary").join(id);
             std::fs::create_dir_all(&audio).unwrap(); std::fs::write(audio.join("system.wav"), b"synthetic fixture").unwrap();
         }
@@ -1532,7 +1533,7 @@ mod lifecycle_tests {
         let recent = uuid::Uuid::new_v4().to_string();
         for (id, date) in [
             (&old, "2020-01-01T00:00:00+00:00".to_string()),
-            (&recent, chrono::Utc::now().to_rfc3339()),
+            (&recent, dates::utc_now()),
         ] {
             db::create(&state.db.guard(), id, "Test", &date).unwrap();
             db::status(&state.db.guard(), id, "ready", None, None).unwrap();
