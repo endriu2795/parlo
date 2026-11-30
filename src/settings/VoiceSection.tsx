@@ -5,7 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { api } from "../api";
 import ApiKeyField from "../ApiKeyField";
 import ChoicePicker, { type ChoiceOption } from "../ChoicePicker";
-import type { KokoroStatus, PiperStatus, QwenTtsStatus, Settings, TtsCatalog, TtsVoice } from "../types";
+import type { KokoroStatus, PiperStatus, Settings, TtsCatalog, TtsVoice } from "../types";
 import { Actions, Advanced, Field, Group, Hint, OptionCards, Progress, Switch, type SectionProps } from "./controls";
 
 type Provider = NonNullable<Settings["tts_provider"]>;
@@ -26,8 +26,6 @@ const suggestedElevenModels = [
   { id: "eleven_v3", name: "Eleven v3" },
   { id: "eleven_flash_v2_5", name: "Flash v2.5" },
 ];
-const qwenLanguages = [["Italian", t("Italiano")], ["English", t("Inglese")], ["French", t("Francese")], ["German", t("Tedesco")], ["Spanish", t("Spagnolo")],
-  ["Portuguese", t("Portoghese")], ["Chinese", t("Cinese")], ["Japanese", t("Giapponese")], ["Korean", t("Coreano")], ["Russian", t("Russo")]];
 const DEFAULT_PIPER = "it_IT-serena-medium";
 
 function voiceChoice(voice: TtsVoice, local = false): ChoiceOption {
@@ -103,7 +101,6 @@ export default function VoiceSection({ draft, update, busy, setError }: SectionP
   const catalog = useCatalogs(keySaved);
   const [piper, setPiper] = usePolling<PiperStatus>(api.piperStatus, enabled && provider === "piper", 1500, setError);
   const [kokoro, setKokoro] = usePolling<KokoroStatus>(api.kokoroStatus, enabled && provider === "kokoro", 1500, setError);
-  const [qwen, setQwen] = usePolling<QwenTtsStatus>(api.qwenTtsStatus, enabled && provider === "qwen", 2000, setError);
   useEffect(() => {
     let active = true;
     api.ttsKeyStatus().then(value => { if (active) setKeySaved(value); }).catch(e => { if (active) setError(String(e)); });
@@ -133,9 +130,6 @@ export default function VoiceSection({ draft, update, busy, setError }: SectionP
   };
 
   const piperVoice = draft.tts_piper_voice || DEFAULT_PIPER;
-  const qwenDevice = draft.tts_qwen_device || "cuda";
-  const qwenAvailable = qwen && (qwenDevice === "cpu" ? qwen.cpu_available : qwen.cuda_available);
-  const qwenPrepared = qwen && (qwenDevice === "cpu" ? qwen.cpu_ready : qwen.cuda_ready);
 
   return <>
     <Group title={t("Voce nella chat")} description={t("Chiedi all’assistente di leggere un testo o un copione: ricevi un file audio MP3.")}>
@@ -144,7 +138,6 @@ export default function VoiceSection({ draft, update, busy, setError }: SectionP
         { value: "edge", title: "Edge", description: t("Gratuito e online, senza chiave. Il testo viene inviato a Microsoft.") },
         { value: "piper", title: "Piper", description: t("Sul computer e offline. Voce italiana leggera da scaricare.") },
         { value: "kokoro", title: "Kokoro", description: t("Sul computer e offline. Voce diversa da Piper, generalmente più lenta e più pesante.") },
-        { value: "qwen", title: "Qwen3-TTS", description: t("Sul computer, voce più espressiva ma lenta. Richiede un computer potente.") },
         { value: "custom", title: t("Server personalizzato"), description: t("Invia il testo al server che configuri e ricevi un MP3.") },
         { value: "elevenlabs", title: "ElevenLabs", description: t("Online, alta qualità. Serve una chiave API e consuma i tuoi crediti.") },
       ]} />}
@@ -199,48 +192,6 @@ export default function VoiceSection({ draft, update, busy, setError }: SectionP
       {kokoro?.download.error && <Hint tone="error">{kokoro.download.error}</Hint>}
       {kokoro?.ready && <Hint>{t("Kokoro è pronto. Salva le impostazioni per usarlo nella chat.")}</Hint>}
       <Advanced><Hint>{t("Dopo il download funziona offline, senza account. Usa il processore; non serve una scheda grafica. Genera MP3 senza tempi delle singole parole.")}</Hint></Advanced>
-    </Group>}
-
-    {enabled && provider === "qwen" && <Group title={t("Voce Qwen3-TTS")} description={t("Voci più naturali ed espressive, ma più lente di Piper. Prova un breve campione prima di un copione lungo.")}>
-      <Field label={t("Elaborazione")} hint={t("La scheda grafica NVIDIA è molto più veloce.")}>
-        <select value={qwenDevice} disabled={busy || qwen?.setup.running} onChange={event => update({ tts_qwen_device: event.target.value as "cpu" | "cuda" })}>
-          <option value="cuda">{t("Scheda grafica NVIDIA · consigliata (8 GB)")}</option>
-          <option value="cpu">{t("Solo processore · molto lenta (32 GB RAM)")}</option>
-        </select>
-      </Field>
-      {qwen && !qwen.supported && <Hint tone="warning">{t("Qwen3-TTS è disponibile per ora solo su Windows a 64 bit. Gli altri servizi voce restano disponibili.")}</Hint>}
-      {qwen?.supported && !qwenAvailable && <Hint tone="warning">{t("Questo computer non sembra soddisfare i requisiti per l’elaborazione scelta. Verifica i requisiti qui sotto o scegli il processore.")}</Hint>}
-      <ChoicePicker label={t("Voce Qwen3-TTS")} value={draft.tts_qwen_voice || "ryan"} disabled={busy}
-        options={(qwen?.voices || [{ id: "ryan", name: "Ryan", gender: "Male" }]).map(voice => voiceChoice(voice))}
-        onChange={tts_qwen_voice => update({ tts_qwen_voice })}
-        hint={t("Voci multilingue: Ryan e Aiden sono in origine inglesi.")} />
-      <Actions>
-        <button type="button" className="secondary-button" disabled={busy || requesting || qwen?.setup.running || !qwenAvailable}
-          onClick={() => void request(async () => { await api.qwenTtsPrepare(qwenDevice, !!qwenPrepared); setQwen(await api.qwenTtsStatus()); })}>
-          {qwen?.setup.running ? t("Preparazione in corso…") : qwenPrepared ? t("Ripara e verifica il modello") : t("Scarica e prepara (circa 4,5 GB)")}
-        </button>
-      </Actions>
-      {qwen?.setup.running && <div role="status">
-        <Hint>{qwen.setup.stage}</Hint>
-        {qwen.setup.downloaded > 0 && <Progress label={t("Download modello Qwen3-TTS")} value={qwen.setup.downloaded} max={qwen.setup.total}
-          text={t("{0} di {1} GB", (qwen.setup.downloaded / 1e9).toFixed(2), (qwen.setup.total / 1e9).toFixed(2))} />}
-      </div>}
-      {qwen?.setup.error && <Hint tone="error">{qwen.setup.error}</Hint>}
-      {qwen?.model_ready && qwenPrepared && <Hint>{t("Qwen3-TTS è pronto. Salva le impostazioni per usarlo dalla chat.")}</Hint>}
-      <Advanced>
-        <Field label={t("Lingua della voce")}>
-          <select value={draft.tts_qwen_language || "Italian"} onChange={event => update({ tts_qwen_language: event.target.value })}>
-            {qwenLanguages.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </Field>
-        {qwen?.supported && <Hint>
-          {t("Rilevato su questo computer · RAM:") + " "}{qwen.hardware.ram_bytes ? `${Math.round(qwen.hardware.ram_bytes / 1024 ** 3)} GB` : t("non disponibile")} ·
-          GPU: {qwen.hardware.gpu || t("NVIDIA non rilevata")}{qwen.hardware.vram_bytes ? ` · ${(qwen.hardware.vram_bytes / 1024 ** 3).toFixed(1)} GB VRAM` : ""}
-        </Hint>}
-        <Hint><strong>{t("Requisiti:")}</strong> {t("Windows 64 bit, almeno 16 GB di RAM e 15 GB liberi. Consigliata una GPU NVIDIA CUDA con almeno 8 GB di VRAM e driver compatibile con CUDA 12.8. Ollama e altri programmi possono occupare la stessa VRAM. Su processore la generazione può richiedere molti minuti (consigliati 32 GB di RAM). Queste soglie non garantiscono una velocità precisa.")}</Hint>
-        <Hint>{t("Il download (circa 4,5 GB più i componenti PyTorch) parte solo con il pulsante, in un ambiente separato. Poi funziona offline, senza chiavi. Non usa il modello della chat né Ollama.")}</Hint>
-        <Hint>{t("Fornisce l’MP3 con la durata reale, senza tempi delle parole o sottotitoli. Se manca memoria la richiesta si ferma, senza passare al processore o al cloud. Modello e codice Qwen: Apache-2.0.")}</Hint>
-      </Advanced>
     </Group>}
 
     {enabled && provider === "elevenlabs" && <Group title={t("Voce ElevenLabs")} description={t("Ogni generazione usa i crediti del tuo account.")}>

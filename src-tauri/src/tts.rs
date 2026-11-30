@@ -61,41 +61,33 @@ struct Config {
     provider: String,
     voice: String,
     model: String,
-    #[serde(default, skip_serializing_if="String::is_empty")]
-    qwen_device: String,
-    #[serde(default, skip_serializing_if="String::is_empty")]
-    qwen_language: String,
     #[serde(default, skip_serializing_if="Option::is_none")]
     custom: Option<crate::custom_endpoint::Endpoint>,
 }
 pub fn server_config(settings: &Settings, directory: &Path) -> Result<Option<Value>> {
     if !settings.tts_enabled { return Ok(None); }
     let root = crate::model::engine_dir().join("documents");
-    if settings.tts_provider=="qwen" {crate::qwen_tts::sync_helpers()?;}
     let config = Config {
         directory: directory.to_path_buf(),
-        python: if settings.tts_provider=="qwen" {crate::qwen_tts::python(&settings.tts_qwen_device)} else {python_runtime::prepared_installed_for(&root, PreparedKind::Documents)},
-        helper: if settings.tts_provider=="qwen" {crate::qwen_tts::root().join("speech_tools.py")}else{root.join("speech_tools.py")},
+        python: python_runtime::prepared_installed_for(&root, PreparedKind::Documents),
+        helper: root.join("speech_tools.py"),
         provider: settings.tts_provider.clone(),
-        voice: match settings.tts_provider.as_str() { "custom" => settings.custom_tts.voice.clone(), "edge" => settings.tts_edge_voice.clone(), "piper" => settings.tts_piper_voice.clone(), "kokoro" => settings.tts_kokoro_voice.clone(), "qwen"=>settings.tts_qwen_voice.clone(), _ => settings.tts_eleven_voice.clone() },
-        model: if settings.tts_provider == "custom" { settings.custom_tts.model.clone() } else if settings.tts_provider == "elevenlabs" { settings.tts_eleven_model.clone() } else if settings.tts_provider=="qwen" {crate::qwen_tts::MODEL.into()} else { settings.tts_provider.clone() },
+        voice: match settings.tts_provider.as_str() { "custom" => settings.custom_tts.voice.clone(), "edge" => settings.tts_edge_voice.clone(), "piper" => settings.tts_piper_voice.clone(), "kokoro" => settings.tts_kokoro_voice.clone(), _ => settings.tts_eleven_voice.clone() },
+        model: if settings.tts_provider == "custom" { settings.custom_tts.model.clone() } else if settings.tts_provider == "elevenlabs" { settings.tts_eleven_model.clone() } else { settings.tts_provider.clone() },
         custom: (settings.tts_provider == "custom").then(|| settings.custom_tts.clone()),
-        qwen_device:if settings.tts_provider=="qwen" {settings.tts_qwen_device.clone()} else {String::new()},
-        qwen_language:if settings.tts_provider=="qwen" {settings.tts_qwen_language.clone()} else {String::new()},
     };
     Ok(Some(json!({"command":std::env::current_exe().map_err(|e|e.to_string())?,
         "args":["--tts-mcp",serde_json::to_string(&config).map_err(|e|e.to_string())?],
         "env":{"CALLNOTES_ENGINE_DIR":crate::model::engine_dir()}})))
 }
 fn provider_name(provider: &str) -> &str {
-    match provider { "piper"=>"Piper", "kokoro"=>"Kokoro", "qwen"=>"Qwen3-TTS", "edge"=>"Edge", "elevenlabs"=>"ElevenLabs", "custom"=>"Endpoint personalizzato", _=>"servizio voce non disponibile" }
+    match provider { "piper"=>"Piper", "kokoro"=>"Kokoro", "edge"=>"Edge", "elevenlabs"=>"ElevenLabs", "custom"=>"Endpoint personalizzato", _=>"servizio voce non disponibile" }
 }
 pub fn context(settings: &Settings) -> String {
     if !settings.tts_enabled { return "\n<voce>Il TTS integrato è disattivato. Per generare voce invita ad abilitarlo in Impostazioni > Voce. Non installare altri servizi o cercare credenziali.</voce>\n".into(); }
     let (voice, details) = match settings.tts_provider.as_str() {
         "piper" => (&settings.tts_piper_voice, "Piper è locale e funziona offline. Usa la voce preparata nelle impostazioni; se manca invita a scaricarla lì. Il modello resta caricato fra le scene. Restituisce MP3 e durata reale, senza tempi delle parole o SRT: non inventarli."),
         "kokoro" => (&settings.tts_kokoro_voice, "Kokoro è locale e funziona offline. Usa la voce italiana configurata nelle impostazioni e prepara il modello dalle impostazioni se manca. Restituisce MP3 e durata reale, senza tempi delle parole o SRT."),
-        "qwen" => (&settings.tts_qwen_voice, "Qwen3-TTS 1.7B è locale, separato dal modello chat. Si prepara solo da Impostazioni > Voce. instruct specifica tono ed espressività; language sceglie la lingua. Usa il dispositivo configurato, senza ripiegare su altri dispositivi o servizi. CPU molto lenta. Restituisce MP3 e durata reale, senza tempi delle parole o SRT."),
         "custom" => (&settings.custom_tts.voice, "Invia il testo all’endpoint configurato. Restituisce MP3 con durata, senza allineamento."),
         "edge" => (&settings.tts_edge_voice, "Edge è online e gratuito, senza disponibilità o quote illimitate garantite. rate e pitch regolano velocità e tono. Restituisce MP3 e durata reale; tempi delle parole e SRT solo quando disponibili."),
         "elevenlabs" => (&settings.tts_eleven_voice, "ElevenLabs è online e consuma i crediti dell’account configurato. Il modello scelto nelle impostazioni è già applicato; voice_settings regola l’interpretazione. Le credenziali restano nel portachiavi: non chiederle o cercarle. Restituisce MP3 e durata reale; tempi delle parole e SRT solo quando disponibili."),
@@ -134,7 +126,7 @@ fn safe_path(root: &Path, name: &str) -> Result<PathBuf> {
 }
 
 fn python(config: &Config, request: &Value) -> Result<Value> {
-    if ["piper","kokoro","qwen"].contains(&config.provider.as_str()) { return local_python(config,request); }
+    if matches!(config.provider.as_str(), "piper" | "kokoro") { return local_python(config,request); }
     let python = config.python.as_ref().filter(|p|p.is_file()).ok_or("TTS non incluso in questa build. Serve il pacchetto aggiornato con gli strumenti documenti e voce.")?;
     let mut command = Command::new(python);
     command.args(["-I", "-X", "utf8"]).arg(&config.helper)
@@ -159,13 +151,11 @@ struct PiperWorker {
     output: BufReader<std::process::ChildStdout>,
 }
 static PIPER_WORKER: OnceLock<Mutex<Option<PiperWorker>>> = OnceLock::new();
-static QWEN_WORKER: OnceLock<Mutex<Option<PiperWorker>>> = OnceLock::new();
 static KOKORO_WORKER: OnceLock<Mutex<Option<PiperWorker>>> = OnceLock::new();
 fn local_python(config: &Config, request: &Value) -> Result<Value> {
     let _power = crate::power::ProcessingPower::new();
-    let qwen=config.provider=="qwen";
-    let python = config.python.as_ref().filter(|path|path.is_file()).ok_or(if qwen {"Prepara Qwen3-TTS per il dispositivo scelto in Impostazioni > Voce. La chat non installa componenti automaticamente."}else{"Piper non incluso in questa build. Serve il pacchetto aggiornato con la voce locale."})?;
-    let mut worker = (if qwen {&QWEN_WORKER} else if config.provider=="kokoro" {&KOKORO_WORKER} else {&PIPER_WORKER}).get_or_init(||Mutex::new(None)).guard();
+    let python = config.python.as_ref().filter(|path|path.is_file()).ok_or("Piper non incluso in questa build. Serve il pacchetto aggiornato con la voce locale.")?;
+    let mut worker = (if config.provider=="kokoro" {&KOKORO_WORKER} else {&PIPER_WORKER}).get_or_init(||Mutex::new(None)).guard();
     if worker.as_ref().is_some_and(|worker|worker.child.exited()) { worker.take(); }
     if worker.is_none() {
         let mut command = Command::new(python);
@@ -173,7 +163,6 @@ fn local_python(config: &Config, request: &Value) -> Result<Value> {
             .env_remove("PYTHONHOME").env_remove("PYTHONPATH")
             .env("OMP_NUM_THREADS","2").env("OPENBLAS_NUM_THREADS","2")
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-        if qwen {command.env("HF_HUB_OFFLINE","1").env("TRANSFORMERS_OFFLINE","1").env("HF_HUB_DISABLE_TELEMETRY","1").env("DO_NOT_TRACK","1");}
         #[cfg(windows)] { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
         #[cfg(unix)] { use std::os::unix::process::CommandExt; command.process_group(0); }
         let mut child = command.spawn().map_err(|_|"Impossibile avviare il motore voce locale.")?;
@@ -191,12 +180,6 @@ fn local_python(config: &Config, request: &Value) -> Result<Value> {
         let value:Value=serde_json::from_str(&line).map_err(|_|"Risposta del motore voce locale non valida.")?;
         if value.get("error").is_some() {
             if config.provider=="kokoro" { return Err(if value["type"]=="ModuleNotFoundError" || value["type"]=="ImportError" {"Kokoro non incluso nel runtime di questa build: serve il pacchetto aggiornato."} else {"Generazione Kokoro non riuscita. Verifica il modello scaricato; i file precedenti sono conservati."}.into()); }
-            if qwen {
-                return Err(if value["type"]=="OutOfMemoryError" {"Memoria insufficiente per Qwen3-TTS. Chiudi altri modelli o scegli un dispositivo con più memoria; non viene cambiato motore automaticamente."}
-                    else if value["error"]=="cuda_unavailable" || value["error"]=="vram" {"GPU CUDA non disponibile o memoria insufficiente. Verifica il driver NVIDIA e il dispositivo scelto in Impostazioni > Voce."}
-                    else if value["type"]=="ModuleNotFoundError" || value["type"]=="ImportError" {"Componenti Qwen3-TTS mancanti. Ripeti la preparazione da Impostazioni > Voce."}
-                    else {"Sintesi Qwen3-TTS non riuscita. Verifica i requisiti e la preparazione del modello; i file precedenti sono conservati."}.into());
-            }
             return Err(if value["type"]=="ModuleNotFoundError" || value["type"]=="ImportError" {
                 "Piper non incluso nel runtime di questa build: serve il pacchetto aggiornato.".into()
             } else { "Generazione Piper non riuscita. Verifica la voce scaricata; i file precedenti sono conservati.".into() });
@@ -216,7 +199,7 @@ pub async fn tts_catalog(app: tauri::AppHandle, window: tauri::WebviewWindow, pr
         let root=crate::model::engine_dir().join("documents");
         let python=if provider=="edge" {Some(crate::document_runtime::prepare(&app)?)}else{None};
         let config=Config{directory:root.clone(),python,helper:root.join("speech_tools.py"),provider,custom:None,
-            voice:String::new(),model:String::new(),qwen_device:String::new(),qwen_language:String::new()};
+            voice:String::new(),model:String::new()};
         let voices=call(&config,"list_voices",json!({"language":""}))?;
         let models=call(&config,"list_models",json!({}))?;
         Ok(json!({"voices":if voices.is_array(){voices}else{voices["voices"].clone()},"models":models}))
@@ -251,7 +234,6 @@ struct Generate {
     text: Option<String>, text_file: Option<String>, output: String,
     voice: Option<String>, model: Option<String>, rate: Option<String>, pitch: Option<String>,
     voice_settings: Option<Value>, previous_text: Option<String>, next_text: Option<String>,
-    instruct:Option<String>,language:Option<String>,
     #[serde(default)] force_regenerate: bool,
 }
 fn identifier(value: &str) -> bool { !value.is_empty() && value.len() <= 200 && value.chars().all(|c|c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')) }
@@ -298,14 +280,13 @@ fn generate(config: &Config, args: Value) -> Result<Value> {
     // Validate sidecars too: an existing link must not redirect a write outside the call.
     for path in [&timings, &subtitles] { safe_path(&config.directory, path.to_str().ok_or("Percorso non UTF-8.")?)?; }
     let voice = args.voice.unwrap_or_else(||config.voice.clone());
-    let model = if config.provider == "custom" { config.model.clone() } else if config.provider == "elevenlabs" { args.model.clone().unwrap_or_else(||config.model.clone()) } else if config.provider=="qwen" {crate::qwen_tts::MODEL.into()} else { config.provider.clone() };
+    let model = if config.provider == "custom" { config.model.clone() } else if config.provider == "elevenlabs" { args.model.clone().unwrap_or_else(||config.model.clone()) } else { config.provider.clone() };
     if config.provider != "custom" && !identifier(&voice) { return Err("Scegli una voce nelle impostazioni oppure usa list_voices.".into()); }
     if config.provider != "custom" && !identifier(&model) { return Err("Identificativo modello non valido.".into()); }
     if config.provider != "elevenlabs" && args.model.as_ref().is_some_and(|requested| requested != &model) {
         return Err(format!("Modello non disponibile per {}. Ometti model per usare il motore attivo.",provider_name(&config.provider)));
     }
     let mut request = json!({"provider":config.provider,"voice":voice,"model":model,"text":text});
-    if config.provider!="qwen" && (args.instruct.is_some() || args.language.is_some()) {return Err(format!("Questi parametri non sono disponibili per {}. Usa solo lo schema del servizio attivo.",provider_name(&config.provider)));}
     if config.provider == "edge" {
         if args.voice_settings.is_some() || args.previous_text.is_some() || args.next_text.is_some() {
             return Err("Questi parametri non sono disponibili per Edge. Usa solo quelli esposti nello schema attivo.".into());
@@ -326,17 +307,6 @@ fn generate(config: &Config, args: Value) -> Result<Value> {
     } else if config.provider=="kokoro" {
         if !crate::kokoro::known_voice(&voice) || voice != config.voice {return Err("Scegli una voce Kokoro nelle impostazioni e ometti voice.".into());}
         if args.rate.is_some() || args.pitch.is_some() || args.voice_settings.is_some() || args.previous_text.is_some() || args.next_text.is_some() {return Err("Questi parametri non sono disponibili per Kokoro.".into());}
-    } else if config.provider=="qwen" {
-        if !crate::qwen_tts::known_voice(&voice) {return Err("Scegli una voce Qwen3-TTS dalle impostazioni.".into());}
-        if args.model.as_ref().is_some_and(|m|m!=crate::qwen_tts::MODEL) || args.rate.is_some() || args.pitch.is_some() || args.voice_settings.is_some() || args.previous_text.is_some() || args.next_text.is_some() {
-            return Err("Questi parametri non sono applicabili al motore Qwen3-TTS attivo.".into());
-        }
-        let language=args.language.unwrap_or_else(||config.qwen_language.clone());
-        if !crate::qwen_tts::LANGUAGES.contains(&language.as_str()) {return Err("Lingua Qwen3-TTS non supportata.".into());}
-        let instruct=args.instruct.unwrap_or_default();
-        if instruct.chars().count()>1000 {return Err("Indicazioni vocali troppo lunghe: massimo 1000 caratteri.".into());}
-        request["qwen_language"]=json!(language);request["instruct"]=json!(instruct);
-        request["qwen_revision"]=json!(crate::qwen_tts::revision()?);
     } else if let Some(endpoint) = &config.custom {
         if voice != config.voice || args.rate.is_some() || args.pitch.is_some() || args.voice_settings.is_some() || args.previous_text.is_some() || args.next_text.is_some() {
             return Err("Usa la voce configurata per l’endpoint.".into());
@@ -360,6 +330,7 @@ fn generate(config: &Config, args: Value) -> Result<Value> {
             }
         }
     }
+    // Keep recognizing audio sidecars written before the Qwen provider was retired.
     let owned = fs::read(&timings).ok().and_then(|bytes|serde_json::from_slice::<Value>(&bytes).ok())
         .is_some_and(|m|m["request_hash"].as_str().is_some_and(|s|s.len()==64)
             && m["audio_sha256"].as_str().is_some_and(|s|s.len()==64) && ["edge","piper","kokoro","qwen","elevenlabs","custom"].iter().any(|p|m["provider"]==*p));
@@ -368,7 +339,6 @@ fn generate(config: &Config, args: Value) -> Result<Value> {
     }
     // Fail before a paid request when this package cannot finalize the audio.
     if config.python.as_ref().is_none_or(|p|!p.is_file()) || !config.helper.is_file() {
-        if config.provider=="qwen" {return Err("Prepara Qwen3-TTS da Impostazioni > Voce per il dispositivo scelto. Nessun download viene avviato dalla chat.".into());}
         return Err("Strumenti voce mancanti: serve il pacchetto aggiornato.".into());
     }
     fs::create_dir_all(output.parent().unwrap()).map_err(|_| "Impossibile creare la cartella audio.")?;
@@ -390,7 +360,6 @@ fn generate(config: &Config, args: Value) -> Result<Value> {
         request["piper_config"]=json!(voice_config);
     }
     if config.provider == "kokoro" {let (model, voices)=crate::kokoro::paths()?; request["kokoro_model"]=json!(model); request["kokoro_voices"]=json!(voices);}
-    if config.provider=="qwen" {request["qwen_model"]=json!(crate::qwen_tts::model_path()?);request["qwen_device"]=json!(config.qwen_device);}
     python(config, &request)
 }
 
@@ -402,7 +371,6 @@ fn call(config: &Config, name: &str, args: Value) -> Result<Value> {
         "list_voices" if config.provider == "edge" => python(config, &json!({"operation":"voices","language":args["language"].as_str().unwrap_or("it")})),
         "list_voices" if config.provider == "piper" => ready_piper_voices(),
         "list_voices" if config.provider == "kokoro" => Ok(crate::kokoro::voices()),
-        "list_voices" if config.provider == "qwen" => crate::qwen_tts::voices(),
         "list_voices" if config.provider == "custom" => Ok(json!({"voices":[{"id":config.voice,"name":config.voice}]})),
         "list_voices" if config.provider == "elevenlabs" => {
             let value = eleven("/v1/voices", None)?;
@@ -416,7 +384,6 @@ fn call(config: &Config, name: &str, args: Value) -> Result<Value> {
         "list_models" if config.provider == "piper" => Ok(json!([{"id":"piper","name":"Piper locale"}])),
         "list_models" if config.provider == "kokoro" => Ok(json!([{"id":"kokoro","name":"Kokoro locale"}])),
         "list_models" if config.provider == "custom" => Ok(json!([{"id":config.model,"name":config.model}])),
-        "list_models" if config.provider == "qwen" => Ok(json!([{"id":crate::qwen_tts::MODEL,"name":"Qwen3-TTS 1.7B CustomVoice"}])),
         "list_models" if config.provider == "edge" => Ok(json!([{"id":"edge","name":"Microsoft Edge online"}])),
         _ => Err("Strumento voce sconosciuto.".into()),
     }
@@ -425,11 +392,10 @@ fn ready_piper_voices() -> Result<Value> {
     Ok(json!(crate::piper::voices()?.as_array().into_iter().flatten().filter(|voice|voice["ready"]==true).cloned().collect::<Vec<_>>()))
 }
 fn tools(config: &Config) -> Value {
-    let local = matches!(config.provider.as_str(), "piper"|"kokoro"|"qwen");
+    let local = matches!(config.provider.as_str(), "piper"|"kokoro");
     let details = match config.provider.as_str() {
         "piper"=>"Piper locale: genera MP3 con durata reale. Non fornisce tempi delle parole o SRT. Voce e motore sono già applicati dalle impostazioni.",
         "kokoro"=>"Kokoro locale: genera MP3 con durata reale. Non fornisce tempi delle parole o SRT. Voce e motore sono già applicati dalle impostazioni.",
-        "qwen"=>"Qwen3-TTS locale: genera MP3 con durata reale. Non fornisce tempi delle parole o SRT. instruct e language sono facoltativi.",
         "custom"=>"Endpoint personalizzato: genera MP3 con la voce impostata, senza tempi delle parole.",
         "edge"=>"Edge online: genera MP3 con durata reale, tempi delle parole e SRT quando disponibili.",
         "elevenlabs"=>"ElevenLabs online: genera MP3 con durata reale e allineamento quando disponibile. Consuma i crediti dell’account configurato.",
@@ -452,10 +418,6 @@ fn tools(config: &Config) -> Value {
             properties["voice_settings"]=json!({"type":"object","description":"stability, similarity_boost, style, use_speaker_boost, speed."});
             properties["previous_text"]=json!({"type":"string"});
             properties["next_text"]=json!({"type":"string"});
-        },
-        "qwen"=>{
-            properties["instruct"]=json!({"type":"string","maxLength":1000,"description":"Indicazioni su tono ed espressività."});
-            properties["language"]=json!({"type":"string","enum":crate::qwen_tts::LANGUAGES,"default":config.qwen_language});
         },
         _=>{}
     }
@@ -503,7 +465,7 @@ fn public_error_inner(content: &Value, depth: usize) -> Option<String> {
     if depth > 3 {return None;}
     let extract = |text: &str| {
         let text=text.trim().strip_prefix("Error: ").unwrap_or(text.trim());
-        if ["Piper: ","Kokoro: ","Qwen3-TTS: ","Edge: ","ElevenLabs: ","WebSearch: "].iter().any(|prefix|text.starts_with(prefix)) {
+        if ["Piper: ","Kokoro: ","Edge: ","ElevenLabs: ","WebSearch: "].iter().any(|prefix|text.starts_with(prefix)) {
             return Some(text.chars().take(1500).collect());
         }
         serde_json::from_str::<Value>(text).ok().and_then(|value| {
@@ -544,7 +506,7 @@ mod tests {
     fn fixture() -> (PathBuf, Config) {
         let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join(format!("parlo-tts-test-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&directory).unwrap();
-        let config = Config { directory:directory.clone(),python:None,helper:directory.join("missing.py"),provider:"edge".into(),voice:"it-IT-IsabellaNeural".into(),model:"eleven_multilingual_v2".into(),qwen_device:"cpu".into(),qwen_language:"Italian".into(),custom:None };
+        let config = Config { directory:directory.clone(),python:None,helper:directory.join("missing.py"),provider:"edge".into(),voice:"it-IT-IsabellaNeural".into(),model:"eleven_multilingual_v2".into(),custom:None };
         (directory,config)
     }
     #[test]
@@ -563,12 +525,12 @@ mod tests {
     #[test]
     fn active_tts_capabilities_expose_only_selected_service() {
         let (root,mut config)=fixture();
-        let providers=["piper","kokoro","qwen","edge","elevenlabs"];
+        let providers=["piper","kokoro","edge","elevenlabs"];
         for provider in providers {
             let mut settings=Settings {tts_enabled:true,tts_provider:provider.into(),..Default::default()};
             settings.tts_eleven_voice="voice-id".into();
             config.provider=provider.into();
-            config.voice=match provider {"piper"=>"it_IT-serena-high","kokoro"=>"if_sara","qwen"=>"ryan","edge"=>"it-IT-IsabellaNeural",_=>"voice-id"}.into();
+            config.voice=match provider {"piper"=>"it_IT-serena-high","kokoro"=>"if_sara","edge"=>"it-IT-IsabellaNeural",_=>"voice-id"}.into();
             config.model=provider.into();
             let exposed=tools(&config);
             let serialized=format!("{}{}",exposed,context(&settings)).to_lowercase();
@@ -585,7 +547,7 @@ mod tests {
             }
             assert_eq!(properties.get("voice_settings").is_some(),provider=="elevenlabs");
             assert_eq!(properties.get("rate").is_some(),provider=="edge");
-            assert_eq!(properties.get("instruct").is_some(),provider=="qwen");
+            assert!(properties.get("instruct").is_none());
             let reply=response(&config,json!({"id":1,"method":"tools/list"})).unwrap();
             assert_eq!(reply["result"],exposed);
         }
@@ -602,25 +564,6 @@ mod tests {
         assert!(public_error(&json!("PRIVATE TOOL RESULT")).is_none());
         let wrapped=json!({"content":[{"type":"text","text":"Piper: Parametri voce non validi."}],"isError":true}).to_string();
         assert_eq!(public_error(&json!(format!("Error: {wrapped}"))).unwrap(),"Piper: Parametri voce non validi.");
-        fs::remove_dir_all(root).unwrap();
-    }
-    #[test]
-    fn qwen_validates_options_and_requires_explicit_setup_without_network() {
-        let (root,mut config)=fixture();
-        config.provider="qwen".into();config.voice="ryan".into();
-        for (extra, message) in [
-            (json!({"voice":"outside"}), "voce Qwen3-TTS"),
-            (json!({"model":"cloud"}), "Modello non disponibile"),
-            (json!({"rate":"+5%"}), "non sono applicabili"),
-            (json!({"language":"invalid"}), "Lingua"),
-        ] {
-            let mut args=json!({"text":"Sintetico.","output":"voice.mp3"});
-            for (key,value) in extra.as_object().unwrap() {args[key]=value.clone();}
-            assert!(generate(&config,args).unwrap_err().contains(message));
-        }
-        assert!(generate(&config,json!({"text":"Sintetico.","output":"voice.mp3"})).unwrap_err().contains("Nessun download"));
-        assert!(!root.join("voice.mp3").exists());
-        assert!(call(&config,"list_voices",json!({})).unwrap().as_array().unwrap().iter().any(|v|v["id"]=="ryan"));
         fs::remove_dir_all(root).unwrap();
     }
     #[test]

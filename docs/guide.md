@@ -95,7 +95,6 @@ Enable speech output in **Settings → Voice** to turn chat texts or scripts int
 - **Local & offline:**
   - **Piper** — Fast, lightweight, CPU-only (Italian voices).
   - **Kokoro** — CPU-only, different voice timbre (~354 MB download, slower than Piper).
-  - **Qwen3-TTS** *(optional, Windows x64 only)* — Expressive multilingual voices, requires ~4.5 GB download and strong hardware (NVIDIA 8 GB+ VRAM recommended; CPU mode needs ~32 GB RAM and is slow).
 - **Online:** **Edge** (free, no key, sends text to Microsoft), **ElevenLabs** (uses your API key and credits), or a **Custom endpoint**.
 
 ---

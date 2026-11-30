@@ -69,13 +69,10 @@ export type Settings = {
   system_prompt?: string;
   completion_notifications?: boolean;
   tts_enabled?: boolean;
-  tts_provider?: "edge" | "piper" | "kokoro" | "qwen" | "elevenlabs" | "custom";
+  tts_provider?: "edge" | "piper" | "kokoro" | "elevenlabs" | "custom";
   tts_edge_voice?: string;
   tts_piper_voice?: string;
   tts_kokoro_voice?: string;
-  tts_qwen_voice?: string;
-  tts_qwen_device?: "cuda" | "cpu";
-  tts_qwen_language?: string;
   tts_eleven_voice?: string;
   tts_eleven_model?: string;
 };
@@ -83,9 +80,6 @@ export type TtsVoice = { id: string; name: string; locale?: string; gender?: str
 export type TtsCatalog = { voices: TtsVoice[]; models: { id: string; name: string }[] };
 export type PiperStatus = { voices: TtsVoice[]; download: { running: boolean; voice: string | null; downloaded: number; total: number; error: string | null } };
 export type KokoroStatus = { voices: TtsVoice[]; ready: boolean; download: { running: boolean; downloaded: number; total: number; error: string | null } };
-export type QwenTtsStatus = { supported: boolean; model_ready: boolean; model_bytes: number; cpu_ready: boolean; cuda_ready: boolean; cpu_available: boolean; cuda_available: boolean;
-  hardware: { ram_bytes: number | null; gpu: string | null; vram_bytes: number | null }; voices: TtsVoice[];
-  setup: { running: boolean; device: string; stage: string; downloaded: number; total: number; error: string | null } };
 export type SharedTranscript = { id: string; publisher: string; title: string; created_at: string; published_at: string; duration_ms?: number };
 export type SharedDocument = { transcript: SharedTranscript; markdown: string; segments: Segment[]; duration_ms: number };
 export type Call = {

@@ -120,9 +120,6 @@ pub struct Settings {
     pub tts_edge_voice: String,
     pub tts_piper_voice: String,
     pub tts_kokoro_voice: String,
-    pub tts_qwen_voice: String,
-    pub tts_qwen_device: String,
-    pub tts_qwen_language: String,
     pub tts_eleven_voice: String,
     pub tts_eleven_model: String,
 }
@@ -201,9 +198,6 @@ impl Default for Settings {
             tts_edge_voice: "it-IT-IsabellaNeural".into(),
             tts_piper_voice: "it_IT-serena-medium".into(),
             tts_kokoro_voice: "if_sara".into(),
-            tts_qwen_voice: "ryan".into(),
-            tts_qwen_device: "cuda".into(),
-            tts_qwen_language: "Italian".into(),
             tts_eleven_voice: String::new(),
             tts_eleven_model: "eleven_multilingual_v2".into(),
             claude_bin: if let Some(binary) = crate::claude_runtime::installed(&engine) {
@@ -351,13 +345,11 @@ impl Settings {
         if self.remote_stt() && self.live_transcription {
             return Err("Con Groq l’anteprima locale deve essere disattivata.".into());
         }
-        if !["edge", "piper", "kokoro", "qwen", "elevenlabs", "custom"].contains(&self.tts_provider.as_str()) {
+        if !["edge", "piper", "kokoro", "elevenlabs", "custom"].contains(&self.tts_provider.as_str()) {
             return Err("Fornitore della voce non valido.".into());
         }
         if !crate::piper::known_voice(&self.tts_piper_voice) { return Err("Voce Piper non disponibile.".into()); }
         if !crate::kokoro::known_voice(&self.tts_kokoro_voice) { return Err("Voce Kokoro non disponibile.".into()); }
-        if !crate::qwen_tts::known_voice(&self.tts_qwen_voice) || !["cpu","cuda"].contains(&self.tts_qwen_device.as_str())
-            || !crate::qwen_tts::LANGUAGES.contains(&self.tts_qwen_language.as_str()) {return Err("Voce, lingua o dispositivo Qwen3-TTS non valido.".into());}
         for value in [&self.tts_edge_voice, &self.tts_eleven_voice, &self.tts_eleven_model] {
             if value.len() > 200 || value.chars().any(|c| c.is_control() || c.is_whitespace()) {
                 return Err("Identificativo voce o modello TTS non valido.".into());

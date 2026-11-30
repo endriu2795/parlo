@@ -20,7 +20,7 @@ PARLO's original code is licensed under [GPL-3.0-only](LICENSE). Bundled runtime
 | **FFmpeg** (via PyAV / imageio-ffmpeg) | Per wheel build | LGPL / GPL | [FFmpeg legal](https://ffmpeg.org/legal.html) |
 | **CPython** (`python-build-standalone`) | Pinned in [engine/python-runtime.json](engine/python-runtime.json) | PSF License | [Python license](https://docs.python.org/3/license.html) · [Distribution](https://github.com/astral-sh/python-build-standalone) |
 
-Full Python dependency lockfiles live in [engine/requirements-lock.txt](engine/requirements-lock.txt) (transcription), [engine/documents-requirements-lock.txt](engine/documents-requirements-lock.txt) (documents/media), and [engine/qwen-tts-requirements.txt](engine/qwen-tts-requirements.txt). Keep package `dist-info` metadata and license files intact when preparing runtimes.
+Full Python dependency lockfiles live in [engine/requirements-lock.txt](engine/requirements-lock.txt) (transcription) and [engine/documents-requirements-lock.txt](engine/documents-requirements-lock.txt) (documents/media). Keep package `dist-info` metadata and license files intact when preparing runtimes.
 
 ## Local Speech & Models
 
@@ -32,7 +32,6 @@ Full Python dependency lockfiles live in [engine/requirements-lock.txt](engine/r
 | **Phonemizer** (used by Kokoro) | 3.4.0 | GPL-3.0-or-later | [bootphon/phonemizer](https://github.com/bootphon/phonemizer) |
 | **eSpeak NG** (via Piper & `espeakng-loader`) | Per bundled wheel | GPL-3.0-or-later | [espeak-ng/espeak-ng](https://github.com/espeak-ng/espeak-ng) |
 | **espeakng-loader** | 0.2.4 | MIT | [licenses/espeakng-loader.txt](licenses/espeakng-loader.txt) · [Source](https://github.com/thewh1teagle/espeakng-loader) |
-| **Qwen3-TTS** (optional download) | `qwen-tts` 0.1.1 / 12Hz 1.7B | Apache-2.0 | [engine/QWEN-LICENSES.md](engine/QWEN-LICENSES.md) · [engine/QWEN-MODEL-LICENSE.txt](engine/QWEN-MODEL-LICENSE.txt) |
 
 Pinned PyPI versions, source URLs, and hashes for Python speech/media wheels are tracked in [licenses/python-sources.json](licenses/python-sources.json).
 

@@ -144,7 +144,7 @@ pub fn chat_command(settings: &Settings, directory: &Path) -> Result<Command> {
     let integrated=!integrated_servers.is_empty();
     if integrated {command.args(["--mcp-config",&serde_json::json!({"mcpServers":integrated_servers}).to_string()]);}
     if tts.is_some() {
-        command.env("MCP_TOOL_TIMEOUT", if settings.tts_provider == "qwen" { "3600000" } else { "600000" });
+        command.env("MCP_TOOL_TIMEOUT", "600000");
     }
     if settings.claude_connectors {
         if !settings.disabled_connectors.is_empty() {

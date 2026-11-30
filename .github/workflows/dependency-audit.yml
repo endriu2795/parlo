@@ -29,5 +29,4 @@ jobs:
             --lockfile=package-lock.json \
             --lockfile=src-tauri/Cargo.lock \
             --lockfile=requirements.txt:engine/requirements-lock.txt \
-            --lockfile=requirements.txt:engine/documents-requirements-lock.txt \
-            --lockfile=requirements.txt:engine/qwen-tts-requirements.txt
+            --lockfile=requirements.txt:engine/documents-requirements-lock.txt

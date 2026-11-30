@@ -95,7 +95,6 @@ Attiva la voce in **Impostazioni → Voce** per generare file MP3 da testi e cop
 - **Locale e offline:**
   - **Piper** — Leggero, veloce, solo CPU (voci italiane).
   - **Kokoro** — Solo CPU, timbro diverso (~354 MB di download, più lento di Piper).
-  - **Qwen3-TTS** *(opzionale, solo Windows x64)* — Voci multilingue più espressive, richiede ~4,5 GB di download e hardware adeguato (consigliata GPU NVIDIA 8 GB+ VRAM; su CPU servono ~32 GB di RAM ed è molto lento).
 - **Online:** **Edge** (gratuito, senza chiave, invia il testo a Microsoft), **ElevenLabs** (usa chiave API e crediti del tuo account) oppure un **Endpoint personalizzato**.
 
 ---

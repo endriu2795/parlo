@@ -33,7 +33,7 @@ L’interfaccia segue automaticamente la lingua del sistema (italiano o inglese)
   - Usa `@` per citare file, cartelle o fino a 8 altre call dell’archivio, confrontare riunioni o seguire un template di stile.
   - Genera documenti Word, Excel, PowerPoint, PDF, quiz e slideshow direttamente — senza avere Office installato.
   - Sfrutta i connettori MCP del tuo account (Claude/Codex) e autorizza i comandi di shell dalla chat.
-- **Sintesi vocale integrata** — Ascolta testi e copioni con motori locali offline (Piper, Kokoro, Qwen3-TTS opzionale su Windows) o online (Edge, ElevenLabs, endpoint custom).
+- **Sintesi vocale integrata** — Ascolta testi e copioni con motori locali offline (Piper, Kokoro) o online (Edge, ElevenLabs, endpoint personalizzato).
 - **Condivisione team senza server** — Scegli una cartella condivisa su Google Drive, OneDrive o rete locale: PARLO pubblica file `.md` puliti che i colleghi possono leggere e interrogare con l’AI direttamente dall’app. Supporta anche webhook Slack e Teams.
 
 ## Supporto piattaforme
@@ -45,7 +45,6 @@ L’interfaccia segue automaticamente la lingua del sistema (italiano o inglese)
 | Note, screenshot e annotazioni | Sì | Sì |
 | Registrazione video schermo / area | Sì | Non ancora |
 | Whisper locale, assistente AI, condivisione | Sì | Sì |
-| Qwen3-TTS locale (opzionale) | Sì | Non ancora |
 
 ## Installazione
 
@@ -75,7 +74,7 @@ Il primo comando prepara Node, Python, Rust e CMake dentro la cartella del proge
 
 ## Privacy e dati
 
-L’archivio resta sul tuo computer. Whisper locale, Ollama locale e le voci locali (Piper, Kokoro, Qwen3-TTS) funzionano interamente offline una volta scaricati i modelli.
+L’archivio resta sul tuo computer. Whisper locale, Ollama locale e le voci locali (Piper e Kokoro) funzionano interamente offline una volta scaricati i modelli.
 
 I servizi online (Groq, Claude, Codex, ElevenLabs, Edge, Telegram, ricerca web, connettori MCP o server remoti) ricevono solo i dati necessari alle operazioni che avvii. Chiavi API, token e webhook sono salvati nel portachiavi di sistema. Dettagli in [Dati e privacy](docs/guide.it.md#dati-e-privacy).
 

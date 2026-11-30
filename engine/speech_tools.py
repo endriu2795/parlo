@@ -182,11 +182,6 @@ def generate(request):
         elif request['provider'] == 'kokoro':
             with contextlib.redirect_stdout(sys.stderr):
                 words = kokoro(request, partial)
-        elif request['provider'] == 'qwen':
-            # Third-party progress messages must never enter the NDJSON protocol.
-            with contextlib.redirect_stdout(sys.stderr):
-                from qwen_speech import synthesize
-                words = synthesize(request, partial)
         elif request['provider'] in ('elevenlabs', 'custom'):
             response = request['response']
             partial.write_bytes(base64.b64decode(response['audio_base64'], validate=True))
@@ -240,13 +235,12 @@ if __name__ == '__main__':
             return run(request)
         except Exception as error:
             # Never print the request, generated text, HTTP bodies or environment.
-            reason = str(error) if request.get('provider') == 'qwen' and str(error) in ('cuda_unavailable', 'vram') else 'Sintesi vocale non completata'
-            return {'error': reason, 'type': type(error).__name__}
+            return {'error': 'Sintesi vocale non completata', 'type': type(error).__name__}
     if '--server' in sys.argv:
         for line in sys.stdin:
             try:
                 request = json.loads(line)
-                if request.get('provider') not in ('piper', 'qwen', 'kokoro'):
+                if request.get('provider') not in ('piper', 'kokoro'):
                     raise ValueError('Il processo persistente supporta solo i motori locali.')
                 result = reply(request)
             except (ValueError, TypeError):

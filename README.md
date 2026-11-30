@@ -33,7 +33,7 @@ The interface automatically follows your system language (English or Italian).
   - Mention files, folders, or up to 8 other calls with `@` to compare meetings or match a style template.
   - Generate Word, Excel, PowerPoint, PDF, quizzes, and slideshows directly — no Office required.
   - Use your account's MCP connectors (Claude/Codex) and approve shell commands right in chat.
-- **Built-in text-to-speech** — Listen to replies or scripts using local offline engines (Piper, Kokoro, optional Qwen3-TTS on Windows) or online services (Edge, ElevenLabs, custom endpoint).
+- **Built-in text-to-speech** — Listen to replies or scripts using local offline engines (Piper, Kokoro) or online services (Edge, ElevenLabs, custom endpoint).
 - **Zero-server team sharing** — Pick a shared folder on Google Drive, OneDrive, or a LAN share. PARLO publishes clean `.md` transcripts so teammates can read and chat over shared calls right inside the app. Also supports Slack and Teams webhooks.
 
 ## Platform Support
@@ -45,7 +45,6 @@ The interface automatically follows your system language (English or Italian).
 | Notes, screenshots & annotations | Yes | Yes |
 | Screen / region video recording | Yes | Not yet |
 | Local Whisper, AI assistant, sharing | Yes | Yes |
-| Local Qwen3-TTS (optional) | Yes | Not yet |
 
 ## Installation
 
@@ -75,7 +74,7 @@ The first command prepares Node, Python, Rust, and CMake inside the project fold
 
 ## Privacy & Data
 
-Your archive stays on your computer. Local Whisper, local Ollama, and local voices (Piper, Kokoro, Qwen3-TTS) work completely offline once downloaded.
+Your archive stays on your computer. Local Whisper, local Ollama, and local voices (Piper and Kokoro) work completely offline once downloaded.
 
 Online services (Groq, Claude, Codex, ElevenLabs, Edge, Telegram, web search, MCP connectors, or remote servers) only receive the data needed for the actions you trigger. API keys, tokens, and webhooks are stored in your operating system's keychain. See [Data and Privacy](docs/guide.md#data-and-privacy) for details.
 

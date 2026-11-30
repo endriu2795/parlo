@@ -111,8 +111,6 @@ export const api = {
   ollamaModels: (serverUrl?: string) => invoke<ModelCatalog>("ollama_models", { serverUrl }),
   ollamaContextEstimate: (id: string) => invoke<import("./types").OllamaContextBudget>("ollama_context_estimate", { id }),
   ollamaModelContext: (model: string) => invoke<number | null>("ollama_model_context", { model }),
-  qwenTtsStatus: () => invoke<import("./types").QwenTtsStatus>("qwen_tts_status"),
-  qwenTtsPrepare: (device: "cpu" | "cuda", repair = false) => invoke<void>("qwen_tts_prepare", { device, repair }),
   ollamaDownload: () => invoke<void>("ollama_download"),
   models: (refresh = false) =>
     invoke<ModelCatalog>("claude_models", { refresh }),

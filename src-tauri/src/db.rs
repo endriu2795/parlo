@@ -170,6 +170,11 @@ pub fn get_settings(conn: &Connection) -> Result<Settings> {
             settings.diarization = false; // Legacy option: labels now follow input channels.
             // Keep legacy account settings, but never start the retired runtime.
             if settings.assistant_provider == "gemini" { settings.assistant_provider = "claude".into(); }
+            if settings.tts_provider == "qwen" {
+                // Qwen was offline. Do not send text to a new service without a choice.
+                settings.tts_provider = "piper".into();
+                settings.tts_enabled = false;
+            }
             Ok(settings)
         }
         Err(rusqlite::Error::QueryReturnedNoRows) => Ok(Settings::default()),
@@ -603,6 +608,24 @@ pub fn clear_chat(conn: &Connection, id: &str) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn retired_qwen_settings_leave_speech_disabled_until_the_user_chooses() {
+        let conn = super::open(std::path::Path::new(":memory:")).unwrap();
+        let legacy = serde_json::json!({
+            "tts_enabled": true,
+            "tts_provider": "qwen",
+            "tts_qwen_voice": "ryan",
+            "tts_edge_voice": "it-IT-DiegoNeural"
+        });
+        conn.execute("INSERT INTO settings (id,json) VALUES (1,?1)", [legacy.to_string()])
+            .unwrap();
+        let settings = super::get_settings(&conn).unwrap();
+        assert_eq!(settings.tts_provider, "piper");
+        assert!(!settings.tts_enabled);
+        assert_eq!(settings.tts_edge_voice, "it-IT-DiegoNeural");
+        assert!(crate::tts::server_config(&settings, std::path::Path::new(".")).unwrap().is_none());
+    }
+
     #[test]
     fn ollama_web_requires_opt_in_after_the_policy_upgrade() {
         let conn=super::open(std::path::Path::new(":memory:")).unwrap();

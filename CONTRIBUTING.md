@@ -11,7 +11,7 @@ PARLO is a desktop app built with **Tauri 2**, **React 19 + TypeScript**, **Rust
 - **`src/`** — React + TypeScript frontend (Vite). UI strings live in Italian source keys with English translations in `src/messages.en.json`; locale auto-detects from the OS.
 - **`src-tauri/`** — Rust backend: audio capture (WASAPI on Windows, ScreenCaptureKit/CoreAudio on macOS), screen recording, SQLite archive, OS keychain credentials, sharing, updater, and AI provider bridges.
   - Claude Code and Codex run as native child CLIs communicating over stdio (`src-tauri/src/auth.rs`, `process.rs`, `claude_runtime.rs`, `codex.rs`, `codex_runtime.rs`), reusing the user's own CLI login without storing separate OAuth tokens.
-- **`engine/`** — Python engine for local Whisper (`whisper.cpp` + `faster-whisper`), CPU/GPU calibration, media import, document generation (`document_tools.py`), local TTS (`speech_tools.py`, `qwen_speech.py`), and optional web search.
+- **`engine/`** — Python engine for local Whisper (`whisper.cpp` + `faster-whisper`), CPU/GPU calibration, media import, document generation (`document_tools.py`), local TTS (`speech_tools.py`), and optional web search.
 - **`scripts/`** — Build, packaging, runtime preparation, release, and QA scripts.
 
 ---
@@ -95,7 +95,7 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml -- --skip tts::tests::o
 
 ### Optional / environment-dependent checks
 
-- **Documents, video & speech Python suites** (`test_document_tools`, `test_video`, `test_speech_tools`, `test_qwen_speech`): run inside `engine/` using an environment with the corresponding Office/FFmpeg/Piper dependencies installed.
+- **Documents, video & speech Python suites** (`test_document_tools`, `test_video`, `test_speech_tools`): run inside `engine/` using an environment with the corresponding Office/FFmpeg/Piper dependencies installed.
 - **Playwright UI smoke tests:** `npm run test:ui` (mocked backend; requires Playwright browser setup).
 - **Windows desktop E2E (`scripts/desktop-qa.cjs`):** tests a 480-call synthetic archive, recording, sharing, and streaming chat against a local HTTP mock server. Needs Windows + WebView2, Node 22.13+, and `.tools/engine/benchmark.wav` (whisper.cpp v1.8.3 `samples/jfk.wav`):
 
