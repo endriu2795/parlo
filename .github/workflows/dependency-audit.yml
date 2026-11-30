@@ -25,8 +25,12 @@ jobs:
             https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
           printf '%s  %s\n' 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8' "$scanner" | sha256sum --check
           chmod +x "$scanner"
-          "$scanner" scan source \
+          report="$RUNNER_TEMP/osv-report.json"
+          scan_status=0
+          "$scanner" scan source --format=json \
             --lockfile=package-lock.json \
             --lockfile=src-tauri/Cargo.lock \
             --lockfile=requirements.txt:engine/requirements-lock.txt \
-            --lockfile=requirements.txt:engine/documents-requirements-lock.txt
+            --lockfile=requirements.txt:engine/documents-requirements-lock.txt \
+            > "$report" || scan_status=$?
+          python3 scripts/check-dependency-audit.py "$report" "$scan_status"
