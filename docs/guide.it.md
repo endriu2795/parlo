@@ -44,6 +44,8 @@ Invia vocali, audio o video (fino a 20 MB) dal telefono per trovarli trascritti 
 2. Premi **Continua** e **Copia comando**. Apri la chat privata del bot in Telegram, tocca **Avvia** se compare, poi incolla e invia il comando. Se il codice scade, premi **Genera un nuovo codice** in PARLO.
 3. Da quel momento tutto ciò che invii al bot finisce nell’archivio di PARLO. Se l’app è chiusa, i messaggi in coda vengono recuperati alla riapertura (entro il limite di 24 ore di Telegram).
 
+> **Nota sui bot appena creati:** Telegram a volte applica limiti temporanei lato server ai nuovi bot, causando timeout o errori `429` in fase di collegamento. Se PARLO va in timeout, puoi verificare aprendo nel browser `https://api.telegram.org/bot<IL_TUO_TOKEN>/getMe`: se anche quell’URL resta in attesa o restituisce errore, aspetta qualche ora e riprova, oppure contatta `@BotSupport` su Telegram.
+
 ---
 
 ## Archivio e conservazione
@@ -90,7 +92,7 @@ Con un provider che supporta gli strumenti puoi chiedere **Word (`.docx`), Excel
 
 ## Sintesi vocale (Voce)
 
-Attiva la voce in **Impostazioni → Voce** per generare file MP3 da testi e copioni in chat:
+Attiva la voce in **Impostazioni → Voce** per generare tracce vocali MP3 da trascrizioni e note — ad esempio brevi riassunti audio di un meeting o voiceover:
 
 - **Locale e offline:**
   - **Piper** — Leggero, veloce, solo CPU (voci italiane).

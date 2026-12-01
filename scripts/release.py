@@ -155,7 +155,7 @@ def publish(tag, platforms=PLATFORMS, upload_packages=True, allow_existing=False
     else:
         commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
         gh('release', 'create', tag, '--repo', repository, '--target', commit, '--draft',
-           '--title', f'PARLO {version()}', '--notes', f'PARLO {version()} per Windows e macOS.')
+           '--title', f'PARLO {version()}', '--notes', f'PARLO {version()} for Windows and macOS.')
     manifest = ASSETS / 'latest.json'
     manifest.write_text(json.dumps({
         'version': version(), 'notes': f'PARLO {version()}',

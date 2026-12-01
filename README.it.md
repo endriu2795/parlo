@@ -30,10 +30,10 @@ L’interfaccia segue automaticamente la lingua del sistema (italiano o inglese)
 - **Trascrizione offline o cloud** — Whisper in locale (Tiny, Small o Turbo con scelta automatica CPU/GPU e anteprima live opzionale), Groq oppure un tuo server compatibile OpenAI. Include dizionario personalizzato e bot Telegram personale per trascrivere vocali dal telefono.
 - **Archivio locale veloce** — Tutto resta in un database SQLite sul computer, con ricerca full-text su titoli, tag, note e trascrizioni. Clicca qualsiasi timestamp per riascoltare quel punto, esporta in Markdown e imposta la cancellazione automatica.
 - **Assistente AI a scelta** — Collega **Claude** (via Claude Code), **OpenAI** (via Codex), **Ollama** (locale o remoto) o un endpoint compatibile OpenAI.
-  - Usa `@` per citare file, cartelle o fino a 8 altre call dell’archivio, confrontare riunioni o seguire un template di stile.
-  - Genera documenti Word, Excel, PowerPoint, PDF, quiz e slideshow direttamente — senza avere Office installato.
-  - Sfrutta i connettori MCP del tuo account (Claude/Codex) e autorizza i comandi di shell dalla chat.
-- **Sintesi vocale integrata** — Ascolta testi e copioni con motori locali offline (Piper, Kokoro) o online (Edge, ElevenLabs, endpoint personalizzato).
+  - Usa `@` per citare file, cartelle o fino a 8 altre call dell’archivio, confrontare riunioni o seguire un template di riferimento.
+  - Interagisci con le trascrizioni per generare riassunti, action point o materiali pronti (`.docx`, `.xlsx`, `.pptx`, PDF, quiz e slideshow).
+  - Sfrutta i connettori MCP del tuo account (Claude/Codex) e autorizza i comandi di shell direttamente dalla chat.
+- **Sintesi vocale (TTS)** — Genera tracce vocali a partire da trascrizioni e note — ad esempio brevi riassunti audio di un meeting o voiceover per slideshow — usando motori locali offline (Piper, Kokoro) o servizi online (Edge, ElevenLabs, endpoint personalizzato).
 - **Condivisione team senza server** — Scegli una cartella condivisa su Google Drive, OneDrive o rete locale: PARLO pubblica file `.md` puliti che i colleghi possono leggere e interrogare con l’AI direttamente dall’app. Supporta anche webhook Slack e Teams.
 
 ## Supporto piattaforme

@@ -30,10 +30,10 @@ The interface automatically follows your system language (English or Italian).
 - **Offline or cloud transcription** — Run Whisper locally (Tiny, Small, or Turbo with automatic CPU/GPU selection and optional live preview), use Groq, or point to your own OpenAI-compatible Whisper server. Includes a custom dictionary and a personal Telegram bot for voice notes on the go.
 - **Fast local archive** — Everything is stored in a local SQLite database with full-text search across titles, tags, notes, and transcripts. Click any timestamp to replay that exact moment, export to Markdown, and set automatic retention rules.
 - **Bring-your-own AI assistant** — Connect **Claude** (via Claude Code), **OpenAI** (via Codex), **Ollama** (local or remote), or any OpenAI-compatible endpoint.
-  - Mention files, folders, or up to 8 other calls with `@` to compare meetings or match a style template.
-  - Generate Word, Excel, PowerPoint, PDF, quizzes, and slideshows directly — no Office required.
-  - Use your account's MCP connectors (Claude/Codex) and approve shell commands right in chat.
-- **Built-in text-to-speech** — Listen to replies or scripts using local offline engines (Piper, Kokoro) or online services (Edge, ElevenLabs, custom endpoint).
+  - Mention files, folders, or up to 8 other calls with `@` to compare meetings or follow a reference template.
+  - Interact with transcripts to generate summaries, action points, or ready-to-use deliverables (`.docx`, `.xlsx`, `.pptx`, PDFs, quizzes, and slideshows).
+  - Use your account's MCP connectors (Claude/Codex) and approve shell commands directly from the chat.
+- **Text-to-speech** — Generate speech from your transcripts or notes — for example, short audio summaries of a meeting or voiceovers for slideshows — using local offline engines (Piper, Kokoro) or online services (Edge, ElevenLabs, custom endpoint).
 - **Zero-server team sharing** — Pick a shared folder on Google Drive, OneDrive, or a LAN share. PARLO publishes clean `.md` transcripts so teammates can read and chat over shared calls right inside the app. Also supports Slack and Teams webhooks.
 
 ## Platform Support

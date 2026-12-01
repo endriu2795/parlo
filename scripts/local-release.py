@@ -108,7 +108,7 @@ def draft(commit, create=False, allow_published=False):
         # Two computers may try to create the same draft; reload the winner.
         created = release.gh('release', 'create', tag, '--repo', REPOSITORY, '--target', commit, '--draft',
                              '--title', f'PARLO {release.version()}',
-                             '--notes', f'Pacchetti locali di PARLO {release.version()}.\n\n{marker}', check=False)
+                             '--notes', f'PARLO {release.version()} release.\n\n> Windows installer is not code-signed yet (SmartScreen: **More info → Run anyway**).\n\n{marker}', check=False)
         result = read()
         if result.returncode != 0:
             raise ValueError(created.stderr.strip() or result.stderr.strip() or 'Creazione bozza non riuscita.')

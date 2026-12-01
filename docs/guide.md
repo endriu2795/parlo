@@ -44,6 +44,8 @@ Send voice notes, audio, or video files (up to 20 MB) from your phone and have P
 2. Click **Continue** and **Copy command**. Open the bot’s private chat in Telegram, press **Start** if prompted, then paste and send the command. If the code expires, choose **Generate a new code** in PARLO.
 3. Once connected, anything you send to the bot lands in your PARLO archive. If PARLO is closed, pending messages are picked up on next launch (within Telegram's 24-hour queue window).
 
+> **Note on newly created bots:** Telegram occasionally throttles brand-new bots on their side, causing connection timeouts or `429` errors. If PARLO times out, test your token in a browser with `https://api.telegram.org/bot<YOUR_TOKEN>/getMe`: if that URL also hangs or returns an error, wait a few hours and try again, or reach out to `@BotSupport` on Telegram.
+
 ---
 
 ## Archive & Retention
@@ -90,7 +92,7 @@ With a tool-capable provider, ask the assistant to create **Word (`.docx`), Exce
 
 ## Text-to-Speech (Voice)
 
-Enable speech output in **Settings → Voice** to turn chat texts or scripts into MP3 audio:
+Enable speech output in **Settings → Voice** to generate MP3 voice tracks from transcripts and notes — for example, short audio meeting summaries or voiceovers:
 
 - **Local & offline:**
   - **Piper** — Fast, lightweight, CPU-only (Italian voices).
