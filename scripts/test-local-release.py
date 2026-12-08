@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from subprocess import CompletedProcess
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -14,6 +15,18 @@ local = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(local)
 COMMIT = 'a' * 40
 TARGETS = ('windows-x86_64', 'darwin-aarch64')
+
+
+class ReleaseDependencyTests(unittest.TestCase):
+    def test_tauri_api_matches_the_rust_major_and_minor_versions(self):
+        npm_lock = json.loads((release.ROOT / 'package-lock.json').read_text(encoding='utf-8'))
+        with (release.ROOT / 'src-tauri' / 'Cargo.lock').open('rb') as file:
+            cargo_lock = tomllib.load(file)
+
+        api = npm_lock['packages']['node_modules/@tauri-apps/api']['version']
+        tauri = next(package['version'] for package in cargo_lock['package'] if package['name'] == 'tauri')
+        self.assertEqual(api.split('.')[:2], tauri.split('.')[:2],
+                         f'@tauri-apps/api {api} and tauri {tauri} must match in major and minor version.')
 
 
 class LocalReleaseTests(unittest.TestCase):
