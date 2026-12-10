@@ -1,9 +1,12 @@
 """Local inference worker. JSON Lines on stdout, no network or persistent voice profiles."""
 from __future__ import annotations
 import argparse
+import hashlib
 import json
+import math
 import os
 import sys
+import tempfile
 import wave
 import threading
 import time
@@ -11,6 +14,7 @@ import ctypes
 import subprocess
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 import acceleration
 from acceleration import ui_text
 import transcript_quality
@@ -21,6 +25,9 @@ os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 os.environ["DO_NOT_TRACK"] = "1"
 _models = {}
 _output_lock = threading.Lock()
+FINAL_RATE = 16000
+FINAL_CHUNK_SECONDS = 300
+FINAL_OVERLAP_SECONDS = 1
 
 def cpu_threads(live=False):
     return acceleration.threads(live)
@@ -346,16 +353,25 @@ def prepare_system_audio(samples):
     return samples
 
 
-def mixed_audio(directory, settings, start=0., end=None):
-    import numpy as np
+def recording_tracks(directory):
     tracks = {}
     for source in ("microphone", "system"):
         path = directory / f"{source}.wav"
         if path.is_file():
-            tracks[source] = read_audio(path, start, end)
-    if not tracks and (directory / "registrazione.wav").is_file():
-        samples = read_audio(directory / "registrazione.wav", start, end)
+            tracks[source] = path
+    recording = directory / 'registrazione.wav'
+    if not tracks and recording.is_file():
+        tracks['recording'] = recording
+    return tracks
+
+
+def mixed_audio(directory, settings, start=0., end=None):
+    import numpy as np
+    paths = recording_tracks(directory)
+    if 'recording' in paths:
+        samples = read_audio(paths['recording'], start, end)
         return samples, SourceActivity(samples, samples, False, True)
+    tracks = {source: read_audio(path, start, end) for source, path in paths.items()}
     if len(tracks) == 1:
         source, samples = next(iter(tracks.items()))
         if source == 'microphone':
@@ -376,11 +392,11 @@ def mixed_audio(directory, settings, start=0., end=None):
     mic, pc = aligned('microphone'), aligned('system')
     del tracks  # Avoid retaining extra long-call buffers during model loading.
     if length:
-        if (directory / "microphone.wav").is_file() and (directory / "system.wav").is_file():
+        if 'microphone' in paths and 'system' in paths:
             remove_echo(mic, pc)
         prepare_microphone_audio(mic, "microphone", settings)
         prepare_system_audio(pc)
-    activity = SourceActivity(mic, pc, (directory / "microphone.wav").is_file(), (directory / "system.wav").is_file())
+    activity = SourceActivity(mic, pc, 'microphone' in paths, 'system' in paths)
     mic += pc
     if length:
         peak = float(np.max(np.abs(mic)))
@@ -402,7 +418,7 @@ def model_for(settings, live=False, force_cpu=False):
     if live and not plans:
         raise RuntimeError('GPU non disponibile per questo modello. Prepara il modello dell’anteprima oppure scegli esplicitamente CPU nelle impostazioni')
     for plan in plans:
-        key = (selected['whisper_model'], live, acceleration.candidate_key(plan))
+        key = (selected['whisper_model'], selected.get('_model_revision'), live, acceleration.candidate_key(plan))
         if key in _models:
             if hasattr(_models[key], 'temporary'):
                 _models[key].temporary = selected.get('_temporary_dir', str(acceleration.root_for(selected)))
@@ -475,46 +491,211 @@ def final_segments(model, samples, source, settings):
             batch_size=16 if plan['device'] == 'cuda' else 8, **options)
     return model.transcribe(samples, **options)
 
+def final_recording_identity(directory, settings):
+    audio, length = {}, 0
+    for source, path in recording_tracks(directory).items():
+        with path.open('rb') as stream:
+            with wave.open(stream, 'rb') as wav:
+                if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, FINAL_RATE):
+                    raise ValueError('Il motore richiede WAV mono PCM16 a 16 kHz')
+                length = max(length, wav.getnframes())
+            stream.seek(0)
+            audio[source] = hashlib.file_digest(stream, 'sha256').hexdigest()
+
+    model = Path(settings['whisper_model']).resolve()
+    paths = list(model.glob('*'))
+    model_id = acceleration.model_id(settings)
+    if model_id != 'custom':
+        models = acceleration.root_for(settings) / 'models'
+        paths.extend((models / f'whisper-{model_id}-openvino').glob('*'))
+        paths.append(models / f'ggml-{model_id}.bin')
+    files = {}
+    for path in paths:
+        if path.suffix in ('.bin', '.json', '.xml', '.txt') and path.is_file():
+            info = path.stat()
+            files[str(path)] = [info.st_size, info.st_mtime_ns]
+
+    model_revision = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+    # GPU and CPU versions of the same model share the completed chunks.
+    identity = {'version': 1, 'chunk': FINAL_CHUNK_SECONDS, 'overlap': FINAL_OVERLAP_SECONDS,
+        'audio': audio, 'model': str(model), 'model_revision': model_revision, 'language': settings['language'],
+        'dictionary': settings.get('dictionary', []),
+        'microphone_voice_boost': settings.get('microphone_voice_boost', True)}
+    fingerprint = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    return length, fingerprint, model_revision
+
+
+def read_final_checkpoint(path):
+    try:
+        return json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+def write_final_checkpoint(path, data):
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
+                                         prefix=f'{path.name}-', suffix='.tmp', delete=False) as stream:
+            temporary = Path(stream.name)
+            json.dump(data, stream, ensure_ascii=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def valid_final_chunk(data, fingerprint, index, lower_ms, upper_ms):
+    if not isinstance(data, dict) or data.get('fingerprint') != fingerprint or data.get('index') != index:
+        return False
+    segments = data.get('segments')
+    return isinstance(segments, list) and all(
+        isinstance(segment, dict)
+        and type(segment.get('start_ms')) is int and type(segment.get('end_ms')) is int
+        and lower_ms <= segment['start_ms'] <= segment['end_ms'] <= upper_ms
+        and segment.get('source') == 'mixed' and isinstance(segment.get('speaker'), str)
+        and isinstance(segment.get('text'), str) and segment['text'].strip()
+        and all(segment.get(field) is None or isinstance(segment[field], str) for field in ('quality', 'original_text'))
+        for segment in segments
+    )
+
+
+def join_wordpieces(tokens):
+    """whisper.cpp returns pieces that must share one midpoint per word."""
+    word = None
+    for token in tokens:
+        if word is None or (token.word[:1].isspace() and word.word.strip()):
+            if word is not None:
+                yield word
+            word = SimpleNamespace(start=token.start, end=token.end, word=token.word)
+        else:
+            word.end = max(word.end, token.end)
+            word.word += token.word
+    if word is not None:
+        yield word
+
+
+def decode_final_chunk(model, samples, activity, settings, origin, first, last, final, report, publish):
+    segments, _ = final_segments(model, samples, 'mixed', settings)
+    duration = len(samples) / FINAL_RATE
+    cpp = getattr(model, 'parlo_plan', {}).get('backend') == 'cpp'
+
+    def timed_words():
+        for segment in segments:
+            report(segment.end)
+            words = segment.words or []
+            yield from join_wordpieces(words) if cpp else words
+
+    words = []
+    last_partial = time.monotonic()
+    for word in timed_words():
+        if not math.isfinite(word.start) or not math.isfinite(word.end):
+            continue
+        start = min(duration, max(0., word.start))
+        end = min(duration, max(start, word.end))
+        midpoint = (start + end) / 2
+        if first - origin <= midpoint < last - origin or (final and midpoint == last - origin):
+            words.append({'start': origin + start, 'end': origin + end, 'text': word.word,
+                'speaker': activity.speaker(origin + start, origin + end), 'quality': getattr(word, 'quality', None)})
+        if time.monotonic() - last_partial >= 10:
+            publish(group_words(words, 'mixed'))
+            last_partial = time.monotonic()
+    return group_words(words, 'mixed')
+
+
 def run_final(settings: dict, directory: Path, progress) -> list[dict]:
     import numpy as np
-    progress.update(ui_text('Preparazione audio unico…', 'Preparing combined audio…'))
-    samples, activity = mixed_audio(directory, settings)
-    if not len(samples) or float(np.max(np.abs(samples))) < .0001:
+    progress.update(ui_text('Verifica audio e punti di ripresa…', 'Checking audio and checkpoints…'))
+    length, fingerprint, model_revision = final_recording_identity(directory, settings)
+    if not length:
         return []
-    progress.update(ui_text('Caricamento del modello di trascrizione…', 'Loading transcription model…'))
-    settings = {**settings, '_temporary_dir': str(directory)}
-    model = model_for(settings)
-    for attempt in range(2):
-        plan = getattr(model, 'parlo_plan', {'device': 'cpu', 'label': 'CPU'})
-        progress.update(ui_text('Trascrizione della call · ', 'Transcribing call · ') + plan['label'])
-        words = []
-        last_partial = time.monotonic()
-        try:
-            segments, info = final_segments(model, samples, 'mixed', settings)
-            for segment in segments:
-                progress.update(ui_text(f"Trascrizione della call · {plan['label']} · progresso fase {min(100, round(100 * segment.end / max(info.duration, 1)))}%", f"Transcribing call · {plan['label']} · stage progress {min(100, round(100 * segment.end / max(info.duration, 1)))}%"))
-                for word in segment.words or []:
-                    words.append({'start': word.start, 'end': word.end, 'text': word.word,
-                        'speaker': activity.speaker(word.start, word.end), 'quality': getattr(word, 'quality', None)})
-                if time.monotonic() - last_partial >= 10:
-                    emit('final_partial', segments=group_words(words, 'mixed'))
-                    last_partial = time.monotonic()
-            break
-        except Exception:
-            if attempt or (plan['device'] == 'cpu' and plan.get('backend', 'faster') == 'faster'):
-                raise
-            # Retry the whole call, replacing provisional text; never append a
-            # CPU retry to the GPU's partial output (which would duplicate it).
-            emit('final_partial', segments=[])
-            progress.update(ui_text('Accelerazione interrotta: riprendo sulla CPU…', 'Acceleration interrupted. Resuming on CPU…'))
-        # Outside except: its traceback can otherwise retain the failed GPU
-        # pipeline while loading the CPU model, causing a second memory failure.
-        del model
-        _models.clear()
-        acceleration.release()
-        model = model_for(settings, force_cpu=True)
-    result = group_words(words, 'mixed')
-    emit('final_partial', segments=result)
+
+    step = FINAL_CHUNK_SECONDS * FINAL_RATE
+    overlap = FINAL_OVERLAP_SECONDS * FINAL_RATE
+    chunks = [(first, min(first + step, length)) for first in range(0, length, step)]
+    cache = directory / 'local-checkpoints'
+    cache.mkdir(exist_ok=True)
+    manifest_path = cache / 'manifest.json'
+    manifest = {'fingerprint': fingerprint}
+    resuming = manifest_path.is_file()
+    completed = {}
+    if resuming and read_final_checkpoint(manifest_path) == manifest:
+        for index, (first, last) in enumerate(chunks):
+            data = read_final_checkpoint(cache / f'{index}.json')
+            lower_ms = round(max(0, first - overlap) * 1000 / FINAL_RATE)
+            upper_ms = round(min(length, last + overlap) * 1000 / FINAL_RATE)
+            if valid_final_chunk(data, fingerprint, index, lower_ms, upper_ms):
+                completed[index] = data['segments']
+    else:
+        write_final_checkpoint(manifest_path, manifest)
+
+    def publish(index=None, partial=None):
+        visible = completed if index is None else {**completed, index: partial}
+        result = [segment for number in sorted(visible) for segment in visible[number]]
+        emit('final_partial', segments=result)
+        return result
+
+    committed = sum(chunks[index][1] - chunks[index][0] for index in completed)
+    # Keep any live preview visible until the initial final chunk is available.
+    result = publish() if resuming else []
+    if completed:
+        percent = round(100 * committed / length)
+        progress.update(ui_text(f'Ripresa trascrizione · progresso fase {percent}%',
+                                f'Resuming transcription · stage progress {percent}%'))
+
+    settings = {**settings, '_temporary_dir': str(directory), '_model_revision': model_revision}
+    model = samples = None
+    using_fallback = False
+    for index, (first, last) in enumerate(chunks):
+        if index in completed:
+            continue
+        if samples is None:
+            progress.update(ui_text('Preparazione audio unico…', 'Preparing combined audio…'))
+            samples, activity = mixed_audio(directory, settings)
+        start = max(0, first - overlap)
+        window = samples[start:min(length, last + overlap)]
+        segments = []
+
+        def report(relative_end=0.):
+            decoded = min(last - first, max(0, start + relative_end * FINAL_RATE - first))
+            percent = round(100 * (committed + decoded) / length)
+            label = getattr(model, 'parlo_plan', {}).get('label', 'CPU') if model is not None else ''
+            device = f' · {label}' if label else ''
+            progress.update(ui_text(f'Trascrizione della call{device} · progresso fase {percent}%',
+                                    f'Transcribing call{device} · stage progress {percent}%'))
+
+        if len(window) and float(np.max(np.abs(window))) >= .0001:
+            if model is None:
+                model = model_for(settings)
+            while True:
+                report()
+                try:
+                    segments = decode_final_chunk(model, window, activity, settings,
+                        start / FINAL_RATE, first / FINAL_RATE, last / FINAL_RATE, last == length,
+                        report, lambda partial: publish(index, partial))
+                except Exception:
+                    plan = getattr(model, 'parlo_plan', {'device': 'cpu'})
+                    if using_fallback or (plan['device'].lower() == 'cpu' and plan.get('backend', 'faster') == 'faster'):
+                        raise
+                else:
+                    break
+                # Release outside the exception scope so the traceback cannot retain the GPU model.
+                publish()
+                progress.update(ui_text('Accelerazione interrotta: riprendo sulla CPU…', 'Acceleration interrupted. Resuming on CPU…'))
+                del model
+                _models.clear()
+                acceleration.release()
+                model = model_for(settings, force_cpu=True)
+                using_fallback = True
+
+        write_final_checkpoint(cache / f'{index}.json',
+            {'fingerprint': fingerprint, 'index': index, 'segments': segments})
+        completed[index] = segments
+        committed += last - first
+        report()
+        result = publish()
     progress.update(ui_text('Salvataggio della trascrizione…', 'Saving transcript…'))
     return result
 

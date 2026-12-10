@@ -149,6 +149,13 @@ fn finalize_audio(state: &AppState, id: &str) -> Result<()> {
     }
     if let Some(dir) = retained_audio_directory(state,id)? {
         playback::consolidate(&dir, true)?;
+        // The transcript is already committed. A locked cache must not turn a
+        // completed call back into a failed transcription.
+        if let Err(error) = std::fs::remove_dir_all(dir.join("local-checkpoints")) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("Impossibile rimuovere i punti di ripresa locali: {error}");
+            }
+        }
     } else { remove_audio(state,id)?; }
     Ok(())
 }
@@ -1412,6 +1419,8 @@ mod lifecycle_tests {
             let mut writer = hound::WavWriter::create(dir.join("system.wav"), spec).unwrap();
             writer.write_sample(1234i16).unwrap();
             writer.finalize().unwrap();
+            std::fs::create_dir(dir.join("local-checkpoints")).unwrap();
+            std::fs::write(dir.join("local-checkpoints/manifest.json"), b"synthetic checkpoint").unwrap();
             if keep {std::fs::write(dir.join("keep-audio"),b"").unwrap();}
         }
         // Global default remains off: recovery must use each recording's marker.
@@ -1422,6 +1431,7 @@ mod lifecycle_tests {
         assert_eq!(reader.samples::<i16>().next().unwrap().unwrap(), 1234);
         drop(reader);
         assert!(!retained_dir.join("system.wav").exists());
+        assert!(!retained_dir.join("local-checkpoints").exists());
         assert_eq!(db::detail(&state.db.guard(),&retained).unwrap().call.status,"ready");
         assert!(!temp_dir(&state,&discarded).unwrap().exists());
         assert!(retained_audio_directory(&state,&discarded).unwrap().is_none());
@@ -1449,6 +1459,8 @@ mod lifecycle_tests {
             db::create(&conn, id, "Crash fixture", &dates::utc_now()).unwrap();
             let audio = root.join("temporary").join(id);
             std::fs::create_dir_all(&audio).unwrap(); std::fs::write(audio.join("system.wav"), b"synthetic fixture").unwrap();
+            std::fs::create_dir(audio.join("local-checkpoints")).unwrap();
+            std::fs::write(audio.join("local-checkpoints/manifest.json"), b"synthetic checkpoint").unwrap();
         }
         let segments = vec![Segment{start_ms:0,end_ms:1000,speaker:"Tu".into(),text:"Committed fixture".into(),source:"microphone".into(),quality:None,original_text:None}];
         db::store_segments(&mut conn, READY_FIXTURE, &segments).unwrap();
@@ -1503,6 +1515,7 @@ mod lifecycle_tests {
         assert_eq!(db::detail(&state.db.guard(),FINAL_FIXTURE).unwrap().call.status,"ready");
         assert!(!temp_dir(&state,FINAL_FIXTURE).unwrap().exists());
         assert!(temp_dir(&state,BUSY_FIXTURE).unwrap().join("system.wav").is_file());
+        assert!(temp_dir(&state,BUSY_FIXTURE).unwrap().join("local-checkpoints/manifest.json").is_file());
         assert!(temp_dir(&state,READY_FIXTURE).unwrap().exists());
         drop(state);
         assert!(root.starts_with(std::env::temp_dir())); std::fs::remove_dir_all(root).unwrap();
