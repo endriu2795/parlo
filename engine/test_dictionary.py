@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 import worker
 import acceleration
+from test_mixing import write
 
 
 class DictionaryTests(unittest.TestCase):
@@ -19,9 +20,14 @@ class DictionaryTests(unittest.TestCase):
         model = SimpleNamespace(parlo_plan={'device': 'cpu', 'label': 'CPU'})
         word = SimpleNamespace(start=0., end=1., word=' Presenzio')
         segments = iter([SimpleNamespace(end=1., words=[word])])
-        activity = SimpleNamespace(speaker=lambda *args: 'Tu')
-        with patch.object(worker, 'mixed_audio', return_value=(np.ones(16000, dtype=np.float32), activity)), patch.object(worker, 'model_for', return_value=model), patch.object(worker, 'final_segments', return_value=(segments, SimpleNamespace(duration=1.))), patch.object(worker, 'emit'):
-            result = worker.run_final(self.settings, Path('synthetic'), SimpleNamespace(update=lambda *args: None))
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(worker, 'model_for', return_value=model), \
+             patch.object(worker, 'final_segments', return_value=(segments, SimpleNamespace(duration=1.))), \
+             patch.object(worker, 'emit'):
+            directory = Path(folder)
+            write(directory / 'microphone.wav', np.full(16000, .05, dtype=np.float32))
+            settings = {**self.settings, 'whisper_model': str(directory / 'whisper-test')}
+            result = worker.run_final(settings, directory, SimpleNamespace(update=lambda *args: None))
         self.assertEqual(result[0]['text'], 'Presenzio')
         self.assertNotIn('original_text', result[0])
 

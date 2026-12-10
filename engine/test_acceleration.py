@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 import acceleration as a
 import worker
+from test_mixing import write
 
 class AccelerationTests(unittest.TestCase):
     def test_windows_vulkan_has_verified_faster_cpu_fallback_instead_of_generic_cpp_cpu(self):
@@ -107,8 +108,8 @@ class AccelerationTests(unittest.TestCase):
             raise RuntimeError('GPU memory')
         final = iter([SimpleNamespace(end=2.,words=[SimpleNamespace(start=0.,end=2.,word=' Complete')])])
         events=[]
-        with patch.object(worker,'mixed_audio',return_value=(np.ones(32000,dtype=np.float32),SimpleNamespace(speaker=lambda *_:'Tu'))), \
-            patch.object(worker,'model_for',side_effect=[gpu,cpu]) as load, \
+        write(self.root / 'microphone.wav', np.full(32000, .05, dtype=np.float32))
+        with patch.object(worker,'model_for',side_effect=[gpu,cpu]) as load, \
             patch.object(worker,'final_segments',side_effect=[(broken(),SimpleNamespace(duration=2.)),(final,SimpleNamespace(duration=2.))]), \
             patch.object(worker,'emit',side_effect=lambda kind,**data:events.append((kind,data))):
             result = worker.run(self.settings,self.root)
