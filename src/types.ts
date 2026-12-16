@@ -9,6 +9,7 @@ export type Settings = {
   custom_chat?: Endpoint;
   sharing?: {
     name: string; folder: string; slack: boolean; teams: boolean;
+    slack_file?: boolean; slack_channel?: string; teams_file?: boolean;
     auto_folder?: boolean; auto_slack?: boolean; auto_teams?: boolean; read_shared?: boolean; expire_with_archive?: boolean;
   };
   theme?: "dark" | "light";

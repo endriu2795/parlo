@@ -8,6 +8,8 @@ use std::{collections::{HashMap, HashSet}, fs, io::{BufRead, BufReader, Read, Wr
 use tauri::Emitter;
 use uuid::Uuid;
 
+pub mod slack;
+
 const HEADER: &str = "<!-- PARLO-SHARE-V1 ";
 const MAX_HEADER: u64 = 8192;
 const MAX_TRANSCRIPT: u64 = 8 * 1024 * 1024;
@@ -20,7 +22,10 @@ pub struct Sharing {
     pub name: String,
     pub folder: String,
     pub slack: bool,
+    pub slack_file: bool,
+    pub slack_channel: String,
     pub teams: bool,
+    pub teams_file: bool,
     pub auto_folder: bool,
     pub auto_slack: bool,
     pub auto_teams: bool,
@@ -29,6 +34,18 @@ pub struct Sharing {
 }
 
 impl Sharing {
+    fn webhook_key<'a>(&self, destination: &'a str) -> &'a str {
+        if destination == "teams" && self.teams_file { "teams-file" } else { destination }
+    }
+
+    pub fn check_settings(&mut self) -> Result<()> {
+        slack::check_settings(self)?;
+        if self.teams && self.teams_file {
+            webhook_url("teams-file")?;
+        }
+        Ok(())
+    }
+
     fn automatic(&self, destination: &str) -> bool {
         match destination {
             "folder" => self.auto_folder && !self.folder.is_empty(),
@@ -97,7 +114,7 @@ fn publications(folder: &Path) -> Result<impl Iterator<Item = (Uuid, PathBuf)>> 
 }
 
 fn webhook(destination: &str) -> Result<keyring::Entry> {
-    if !matches!(destination, "slack" | "teams") {
+    if !matches!(destination, "slack" | "teams" | "teams-file") {
         return Err("Canale non supportato.".into());
     }
     keyring::Entry::new("Parlo.Sharing", destination).map_err(|_| "Portachiavi non disponibile.".into())
@@ -428,25 +445,83 @@ pub fn hydrate_shared_detail(state: &Shared, detail: &mut model::Detail) -> Resu
     Ok(())
 }
 
-fn send_channel(destination: &str, text: &str) -> Result<String> {
-    let url = webhook(destination)?.get_password().map_err(|_| "Salva prima il webhook nelle impostazioni.")?;
-    let fingerprint = webhook_fingerprint(&url);
-    let client = reqwest::blocking::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(25))
-        .build().map_err(|_| "Client HTTP non disponibile.")?;
-    let payload = if destination == "slack" {
-        if text.chars().count() > 39_000 { return Err("Trascrizione troppo lunga per un messaggio Slack. Puoi pubblicarla nella cartella.".into()); }
+fn webhook_url(key: &str) -> Result<String> {
+    webhook(key)?.get_password().map_err(|_| {
+        if key == "teams-file" {
+            crate::locale::tr(
+                "Salva l’URL del flusso Power Automate in Impostazioni → Condivisione → Teams.",
+                "Save the Power Automate flow URL in Settings → Sharing → Teams.",
+            ).into()
+        } else {
+            crate::locale::tr("Salva prima il webhook nelle impostazioni.", "Save the webhook in Settings first.").into()
+        }
+    })
+}
+
+fn channel_payload(key: &str, info: &SharedTranscript, text: &str) -> Result<Vec<u8>> {
+    let payload = if key == "teams-file" {
+        let id = Uuid::parse_str(&info.id).map_err(|_| "Identificatore call non valido.")?;
+        let title = filename_part(&info.title, 100, "PARLO");
+        let publisher = filename_part(&info.publisher, 80, "PARLO");
+        let date = info.created_at.parse::<Timestamp>()
+            .map_err(|_| "Data della trascrizione non valida.")?.to_zoned(TimeZone::system());
+        json!({
+            "fileName": format!("PARLO - {title} - {id}.md"),
+            "content": text,
+            "message": format!("{title} · {} · {publisher}", date.strftime("%Y-%m-%d %H:%M")),
+        })
+    } else if key == "slack" {
+        if text.chars().count() > 39_000 {
+            return Err(crate::locale::tr(
+                "Trascrizione troppo lunga per il webhook Slack. Scegli File Markdown in Impostazioni → Condivisione → Slack.",
+                "Transcript too long for the Slack webhook. Select Markdown file in Settings → Sharing → Slack.",
+            ).into());
+        }
         json!({"text": text, "mrkdwn": false, "unfurl_links": false, "unfurl_media": false})
     } else {
         json!({"type":"message","attachments":[{"contentType":"application/vnd.microsoft.card.adaptive","contentUrl":null,
             "content":{"type":"AdaptiveCard","version":"1.2","body":[{"type":"TextBlock","text":text,"wrap":true}]}}]})
     };
     let bytes = serde_json::to_vec(&payload).map_err(|_| "Messaggio non valido.")?;
-    if destination == "teams" && bytes.len() > 27_000 { return Err("Trascrizione troppo lunga per un messaggio Teams. Puoi pubblicarla nella cartella.".into()); }
+    if key == "teams" && bytes.len() > 27_000 {
+        return Err(crate::locale::tr(
+            "Trascrizione troppo lunga per un messaggio Teams. Configura File Markdown in Impostazioni → Condivisione → Teams o esporta il file.",
+            "Transcript too long for a Teams message. Set up Markdown file in Settings → Sharing → Teams or export the file.",
+        ).into());
+    }
+    Ok(bytes)
+}
+
+fn confirm_teams_file(status: u16, body: impl Read) -> Result<()> {
+    // A default HTTP 202 only means the flow started. Require its last action to acknowledge the post.
+    let mut reply = String::new();
+    if status == 200 && body.take(256).read_to_string(&mut reply).is_ok() && reply.trim() == "PARLO_OK" {
+        return Ok(());
+    }
+    Err(crate::locale::tr(
+        "Power Automate non ha confermato la pubblicazione. Verifica il canale e l’azione finale Risposta (200, PARLO_OK) prima di riprovare.",
+        "Power Automate did not confirm delivery. Check the channel and the final Response action (200, PARLO_OK) before retrying.",
+    ).into())
+}
+
+fn channel_fingerprint(key: &str, url: &str) -> String {
+    if key == "teams-file" { webhook_fingerprint(&format!("teams-file:{url}")) } else { webhook_fingerprint(url) }
+}
+
+fn send_channel(key: &str, info: &SharedTranscript, text: &str) -> Result<String> {
+    let url = webhook_url(key)?;
+    let fingerprint = channel_fingerprint(key, &url);
+    let bytes = channel_payload(key, info, text)?;
+    let client = reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(if key == "teams-file" { 120 } else { 25 }))
+        .build().map_err(|_| "Client HTTP non disponibile.")?;
     let response = client.post(url).header("Content-Type", "application/json").body(bytes)
         .send().map_err(|_| "Il webhook non ha risposto. Verifica il canale prima di riprovare.")?;
     if !response.status().is_success() { return Err(format!("Il webhook ha risposto HTTP {}.", response.status().as_u16())); }
+    if key == "teams-file" {
+        confirm_teams_file(response.status().as_u16(), response)?;
+    }
     Ok(fingerprint)
 }
 
@@ -500,13 +575,18 @@ pub async fn publication_status(window: tauri::WebviewWindow, state: tauri::Stat
             let recorded: bool = state.db.guard().query_row("SELECT EXISTS(SELECT 1 FROM channel_publications WHERE call_id=?1 AND destination=?2)",
                 rusqlite::params![id, destination], |row| row.get(0)).map_err(|e| e.to_string())?;
             if !recorded { continue; }
-            let url = match webhook(destination)?.get_password() {
-                Ok(url) => url,
-                Err(keyring::Error::NoEntry) => continue,
-                Err(_) => return Err("Impossibile verificare lo stato del canale nel portachiavi.".into()),
+            let fingerprint = if destination == "slack" && sharing.slack_file {
+                slack::fingerprint(&sharing.slack_channel)
+            } else {
+                let key = sharing.webhook_key(destination);
+                match webhook(key)?.get_password() {
+                    Ok(url) => channel_fingerprint(key, &url),
+                    Err(keyring::Error::NoEntry) => continue,
+                    Err(_) => return Err("Impossibile verificare lo stato del canale nel portachiavi.".into()),
+                }
             };
             let exists: bool = state.db.guard().query_row("SELECT EXISTS(SELECT 1 FROM channel_publications WHERE call_id=?1 AND destination=?2 AND webhook_hash=?3)",
-                rusqlite::params![id, destination, webhook_fingerprint(&url)], |row| row.get(0)).map_err(|e| e.to_string())?;
+                rusqlite::params![id, destination, fingerprint], |row| row.get(0)).map_err(|e| e.to_string())?;
             if exists { status.destinations.push(destination.into()); }
         }
         Ok(status)
@@ -555,10 +635,11 @@ fn publish_folder(state: &Shared, id: &str, automatic_folder: Option<&str>) -> R
     save_text(Path::new(&config.sharing.folder), &info, &text)
 }
 
-fn publish_channel(sharing: &Sharing, text: &str, destination: &str) -> Result<String> {
+fn publish_channel(sharing: &Sharing, info: &SharedTranscript, text: &str, destination: &str) -> Result<String> {
     match destination {
-        "slack" if sharing.slack => send_channel(destination, text),
-        "teams" if sharing.teams => send_channel(destination, text),
+        "slack" if sharing.slack && sharing.slack_file => slack::publish(&sharing.slack_channel, info, text),
+        "slack" if sharing.slack => send_channel(destination, info, text),
+        "teams" if sharing.teams => send_channel(sharing.webhook_key(destination), info, text),
         _ => Err("Destinazione disattivata.".into()),
     }
 }
@@ -591,7 +672,7 @@ pub fn auto_publish(app: &tauri::AppHandle, state: &Shared, id: &str) {
             let current = db::get_settings(&state.db.guard());
             match current {
                 Ok(current) if current.sharing.automatic(destination) => {
-                    match publish_channel(&current.sharing, &text, destination) {
+                    match publish_channel(&current.sharing, &info, &text, destination) {
                         Ok(fingerprint) => if let Err(error) = record_channel(&state.db.guard(), &info.id, destination, &fingerprint) { errors.push(format!("{label}: {error}")); },
                         Err(error) => errors.push(format!("{label}: {error}")),
                     }
@@ -613,13 +694,13 @@ pub async fn publish_transcript(window: tauri::WebviewWindow, state: tauri::Stat
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         if destination == "folder" { return publish_folder(&state, &id, None); }
-        let (sharing, text) = {
+        let (sharing, info, text) = {
             let conn = state.db.guard();
             let sharing = db::get_settings(&conn)?.sharing;
-            let (_, text) = prepare(&conn, &sharing, &id)?;
-            (sharing, text)
+            let (info, text) = prepare(&conn, &sharing, &id)?;
+            (sharing, info, text)
         };
-        let fingerprint = publish_channel(&sharing, &text, &destination)?;
+        let fingerprint = publish_channel(&sharing, &info, &text, &destination)?;
         record_channel(&state.db.guard(), &id, &destination, &fingerprint)
     }).await.map_err(|_| "Pubblicazione interrotta.".to_string())?
 }
@@ -627,6 +708,43 @@ pub async fn publish_transcript(window: tauri::WebviewWindow, state: tauri::Stat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn teams_file_preserves_long_markdown_and_uses_a_separate_flow() {
+        let mut sharing: Sharing = serde_json::from_str(r#"{"teams":true,"auto_teams":true}"#).unwrap();
+        let info = SharedTranscript {
+            id: Uuid::new_v4().to_string(), publisher_id: Uuid::new_v4().to_string(),
+            title: "Budget / qualità: <test>".into(), publisher: "Giulia".into(),
+            created_at: "2026-01-20T10:00:00Z".into(), published_at: "2026-01-20T11:00:00Z".into(),
+            duration_ms: Some(3_600_000),
+        };
+        let text = "**[00:00] Giulia**\n\nQualità ☕\n".repeat(2200);
+        assert_eq!(sharing.webhook_key("teams"), "teams");
+        assert!(channel_payload("teams", &info, &text).is_err());
+        let card: serde_json::Value = serde_json::from_slice(&channel_payload("teams", &info, "ciao").unwrap()).unwrap();
+        assert_eq!(card["attachments"][0]["content"]["body"][0]["text"], "ciao");
+
+        sharing.teams_file = true;
+        assert!(sharing.automatic("teams"));
+        let key = sharing.webhook_key("teams");
+        assert_eq!(key, "teams-file");
+        assert_eq!(sharing.webhook_key("slack"), "slack");
+        let file: serde_json::Value = serde_json::from_slice(&channel_payload(key, &info, &text).unwrap()).unwrap();
+        assert_eq!(file["content"], text);
+        assert_eq!(file["fileName"], format!("PARLO - Budget qualità test - {}.md", info.id));
+        assert!(file["message"].as_str().unwrap().ends_with("· Giulia"));
+        let url = "https://example.com/flow";
+        assert_eq!(channel_fingerprint("teams", url), webhook_fingerprint(url));
+        assert_ne!(channel_fingerprint(key, url), webhook_fingerprint(url));
+    }
+
+    #[test]
+    fn teams_file_requires_explicit_confirmation_from_the_last_flow_step() {
+        assert!(confirm_teams_file(200, "PARLO_OK\r\n".as_bytes()).is_ok());
+        assert!(confirm_teams_file(202, "PARLO_OK".as_bytes()).is_err());
+        assert!(confirm_teams_file(200, "".as_bytes()).is_err());
+        assert!(confirm_teams_file(200, "<html>Sign in</html>".as_bytes()).is_err());
+    }
 
     #[test]
     fn publication_status_tracks_successful_channel_and_existing_owned_file() {

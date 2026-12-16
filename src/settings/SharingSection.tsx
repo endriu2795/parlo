@@ -1,14 +1,26 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Folder } from "lucide-react";
 import { api } from "../api";
 import { t } from "../i18n";
 import type { Settings } from "../types";
 import { Actions, Field, Group, Hint, Switch, type SectionProps } from "./controls";
+import SharingGuide from "./SharingGuide";
 
 export default function SharingSection({ draft, update, busy, setError }: SectionProps) {
   const sharing: NonNullable<Settings["sharing"]> = draft.sharing ?? { name: "", folder: "", slack: false, teams: false };
-  const [slackUrl, setSlackUrl] = useState("");
-  const [teamsUrl, setTeamsUrl] = useState("");
+  const [botToken, setBotToken] = useState("");
+  const [tokenSaved, setTokenSaved] = useState(false);
+  const showFileSettings = sharing.slack && sharing.slack_file;
+  useEffect(() => {
+    if (!showFileSettings) return;
+    let active = true;
+    void api.slackBotToken().then(saved => {
+      if (active) setTokenSaved(saved);
+    }).catch(error => {
+      if (active) setError(String(error));
+    });
+    return () => { active = false; };
+  }, [showFileSettings]);
   const [message, setMessage] = useState("");
   const [working, setWorking] = useState(false);
   const run = async (task: () => Promise<void>) => {
@@ -57,9 +69,9 @@ export default function SharingSection({ draft, update, busy, setError }: Sectio
     </Group>
     <Group title={t("Canali")}>
       {([
-        ["slack", "auto_slack", "Slack", slackUrl, setSlackUrl],
-        ["teams", "auto_teams", "Teams", teamsUrl, setTeamsUrl],
-      ] as const).map(([kind, automatic, label, url, setUrl]) => <div className="sharing-channel" key={kind}>
+        ["slack", "auto_slack", "Slack", "slack_file"],
+        ["teams", "auto_teams", "Teams", "teams_file"],
+      ] as const).map(([kind, automatic, label, format]) => <div className="sharing-channel" key={kind}>
         <Switch label={<>{label} <span className="sharing-channel-state" aria-hidden="true">
           {sharing[kind] ? t("Attivo") : t("Disattivato")}
         </span></>} checked={sharing[kind]}
@@ -68,19 +80,76 @@ export default function SharingSection({ draft, update, busy, setError }: Sectio
           <Switch label={t("Pubblica automaticamente")} hint={t("Invia ogni nuova trascrizione completata a questa destinazione.")}
             checked={!!sharing[automatic]}
             onChange={value => update({ sharing: { ...sharing, [automatic]: value } })} />
-          <Field label={t("URL webhook {0}", label)} hint={kind === "teams" ? t("Usa il webhook di un flusso Workflows configurato per il canale.") : undefined}>
-            <input type="password" autoComplete="off" value={url} onChange={event => setUrl(event.target.value)} placeholder="https://" />
+          <Field label={t("Formato di invio")}>
+            <select value={sharing[format] ? "file" : "webhook"} disabled={busy || working}
+              onChange={event => {
+                setMessage("");
+                update({ sharing: { ...sharing, [format]: event.target.value === "file" } });
+              }}>
+              <option value="file">{t("File Markdown (.md)")}</option>
+              <option value="webhook">{t("Messaggio via webhook")}</option>
+            </select>
           </Field>
-          <Actions>
-            <button className="secondary-button" disabled={busy || working || !url.trim()} onClick={() => void run(async () => {
-              await api.sharingWebhook(kind, url);
-              setUrl("");
-              setMessage(t("Webhook {0} salvato nel portachiavi.", label));
-            })}>{t("Salva webhook")}</button>
-          </Actions>
+          <SharingGuide key={String(!!sharing[format])} kind={kind} file={!!sharing[format]} />
+          {kind === "slack" && showFileSettings ? <>
+            <Field label={t("ID canale Slack")} hint={t("Copia l’ID dai dettagli del canale e invita il bot nel canale.")}>
+              <input value={sharing.slack_channel ?? ""} placeholder="C0123456789" autoComplete="off" spellCheck={false}
+                onChange={event => update({ sharing: { ...sharing, slack_channel: event.target.value.trim() } })} />
+            </Field>
+            <Field label="Bot User OAuth Token" hint={t("In Slack aggiungi files:write in Bot Token Scopes e reinstalla l’app nel workspace.")}>
+              <input type="password" autoComplete="off" value={botToken} disabled={busy || working}
+                onChange={event => setBotToken(event.target.value)} placeholder={tokenSaved ? t("Token salvato") : "xoxb-…"} />
+            </Field>
+            <Actions>
+              <button className="secondary-button" disabled={busy || working || !botToken.trim()} onClick={() => void run(async () => {
+                setTokenSaved(await api.slackBotToken(botToken.trim()));
+                setBotToken("");
+                setMessage(t("Token salvato nel portachiavi. Salva le modifiche per applicare le impostazioni del canale."));
+              })}>{t("Salva token")}</button>
+              {tokenSaved && <button className="text-button" disabled={busy || working} onClick={() => void run(async () => {
+                setTokenSaved(await api.slackBotToken(""));
+                setBotToken("");
+                setMessage(t("Token rimosso. Per sospendere gli invii disattiva Slack e salva le modifiche."));
+              })}>{t("Rimuovi token")}</button>}
+            </Actions>
+          </> : <WebhookField key={format + String(!!sharing[format])}
+            destination={kind === "teams" && sharing.teams_file ? "teams-file" : kind}
+            label={label} disabled={busy || working} run={run} />}
         </>}
       </div>)}
       {message && <Hint>{message}</Hint>}
     </Group>
+  </>;
+}
+
+function WebhookField({ destination, label, disabled, run }: {
+  destination: "teams" | "teams-file" | "slack";
+  label: string;
+  disabled: boolean;
+  run: (task: () => Promise<void>) => Promise<void>;
+}) {
+  const [url, setUrl] = useState("");
+  const [saved, setSaved] = useState(false);
+  const flow = destination === "teams-file";
+  useEffect(() => {
+    let active = true;
+    void api.sharingWebhook(destination).then(value => {
+      if (active) setSaved(value);
+    }).catch(() => { /* The save action reports credential store errors. */ });
+    return () => { active = false; };
+  }, [destination]);
+  return <>
+    <Field label={flow ? t("URL HTTP POST del flusso") : t("URL webhook {0}", label)}>
+      <input type="password" autoComplete="off" value={url} disabled={disabled}
+        onChange={event => setUrl(event.target.value)} placeholder={saved ? t("URL salvato") : "https://"} />
+    </Field>
+    <Actions>
+      <button className="secondary-button" disabled={disabled || !url.trim()} onClick={() => void run(async () => {
+        await api.sharingWebhook(destination, url);
+        setUrl("");
+        setSaved(true);
+      })}>{flow ? t("Salva URL del flusso") : t("Salva webhook")}</button>
+    </Actions>
+    {saved && !url && <Hint>{flow ? t("URL del flusso salvato nel portachiavi.") : t("Webhook {0} salvato nel portachiavi.", label)}</Hint>}
   </>;
 }

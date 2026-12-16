@@ -73,8 +73,8 @@ export default function CallDocument(props: CallDocumentProps) {
   const timeline = buildTimeline(segments, detail);
   const hasContent = shared ? !shared.loading && !shared.error : !!(detail.segments.length || detail.notes?.length);
   const shareDestinations = ([
-    ["slack", props.sharing?.slack, t("Invia trascrizione a Slack")],
-    ["teams", props.sharing?.teams, t("Invia trascrizione a Teams")],
+    ["slack", props.sharing?.slack, props.sharing?.slack_file ? t("Invia file Markdown a Slack") : t("Invia trascrizione a Slack")],
+    ["teams", props.sharing?.teams, props.sharing?.teams_file ? t("Invia file Markdown a Teams") : t("Invia trascrizione a Teams")],
     ["folder", !!props.sharing?.folder, t("Pubblica trascrizione nella cartella")],
   ] as const).filter(([, enabled]) => enabled);
   const canSeek = !!(detail.audio_directory || detail.video_path) && ["ready", "failed"].includes(call.status);

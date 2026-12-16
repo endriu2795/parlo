@@ -71,6 +71,8 @@ fn credential(kind: &str, endpoint: &Endpoint) -> Result<keyring::Entry> {
 pub fn open_endpoint_guide(window: tauri::WebviewWindow, guide: String) -> Result<()> {
     if window.label() != "main" { return Err("Apri la guida dalla finestra principale di PARLO.".into()); }
     let url = match guide.as_str() {
+        "slack_apps" => "https://api.slack.com/apps",
+        "power_automate" => "https://make.powerautomate.com/",
         "speaches_install" => "https://github.com/speaches-ai/speaches/blob/master/docs/installation.md",
         "speaches_models" => "https://github.com/speaches-ai/speaches/blob/master/docs/usage/model-discovery.md",
         "speaches_stt" => "https://github.com/speaches-ai/speaches/blob/master/docs/usage/speech-to-text.md",
@@ -80,9 +82,7 @@ pub fn open_endpoint_guide(window: tauri::WebviewWindow, guide: String) -> Resul
         "ollama_server" => "https://docs.ollama.com/faq",
         _ => return Err("Guida non disponibile.".into()),
     };
-    let program = if cfg!(windows) { "explorer.exe" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    std::process::Command::new(program).arg(url).spawn().map_err(|_| "Impossibile aprire la guida nel browser.".to_string())?;
-    Ok(())
+    crate::auth::open_in_browser(url)
 }
 
 pub fn key(kind: &str, endpoint: &Endpoint) -> Result<String> {

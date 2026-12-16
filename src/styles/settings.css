@@ -299,6 +299,24 @@
   display: grid;
   gap: 8px;
 }
+.sharing-guide {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.sharing-guide ol {
+  padding-inline-start: 20px;
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.sharing-guide li + li {
+  margin-top: 8px;
+}
+.sharing-guide textarea {
+  width: 100%;
+  font-family: monospace;
+}
 .sharing-channel-state {
   margin-inline-start: 6px;
   color: var(--muted);

@@ -112,7 +112,8 @@ export default function App() {
       window.clearInterval(timer);
       window.removeEventListener("focus", refreshPublication);
     };
-  }, [selected, sharedId, openDetail?.call.origin, settings?.sharing?.folder, settings?.sharing?.slack, settings?.sharing?.teams, publicationRevision]);
+  }, [selected, sharedId, openDetail?.call.origin, settings?.sharing?.folder, settings?.sharing?.slack,
+    settings?.sharing?.slack_file, settings?.sharing?.slack_channel, settings?.sharing?.teams, settings?.sharing?.teams_file, publicationRevision]);
 
   useNoteShortcut(!!status.capture, setError);
   useEffect(() => {
@@ -521,6 +522,7 @@ export default function App() {
                 try {
                   const saved = await api.saveSettings(value);
                   setSettings(saved.settings);
+                  setPublicationRevision(current => current + 1);
                   setSettingsOpen(false);
                   setSettingsWarnings({ cleanup: saved.cleanup_error, engine: saved.engine_error });
                 } finally {

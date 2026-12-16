@@ -1,6 +1,6 @@
 [package]
 name = "callnotes"
-version = "0.3.31"
+version = "0.3.32"
 edition = "2021"
 license = "GPL-3.0-only"
 
@@ -28,6 +28,7 @@ reqwest = { version = "0.13", default-features = false, features = ["blocking", 
 tokio = { version = "1", features = ["time"] }
 sha2 = "0.10"
 flate2 = "1"
+form_urlencoded = "1"
 tar = "0.4"
 keyring = { version = "=3.6.3", features = ["windows-native", "apple-native"] }
 
