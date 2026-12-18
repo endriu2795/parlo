@@ -1,11 +1,11 @@
-param([switch]$Installer, [string]$BuildPython, [string]$UpdaterConfig)
+param([switch]$Installer, [string]$BuildPython, [string]$UpdaterConfig, [switch]$DeferUpdaterSigning)
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 if ($UpdaterConfig -and !$Installer) { throw 'UpdaterConfig richiede -Installer.' }
 if ($UpdaterConfig) {
     $taskUpdater = Get-Content -LiteralPath $UpdaterConfig -Raw | ConvertFrom-Json
     if (!$taskUpdater.pubkey -or !$taskUpdater.endpoints) { throw 'La configurazione updater richiede pubkey ed endpoints.' }
-    if (!$env:TAURI_SIGNING_PRIVATE_KEY) { throw 'Configura TAURI_SIGNING_PRIVATE_KEY per firmare gli aggiornamenti.' }
+    if (!$DeferUpdaterSigning -and !$env:TAURI_SIGNING_PRIVATE_KEY) { throw 'Configura TAURI_SIGNING_PRIVATE_KEY per firmare gli aggiornamenti.' }
 }
 if (Test-Path -LiteralPath '.tools\cargo\bin\cargo.exe') {
     $env:RUSTUP_HOME = Join-Path $PWD '.tools\rustup'
@@ -41,7 +41,7 @@ New-Item -ItemType Directory -Path '.tools' -Force | Out-Null
 $taskConfig = Join-Path $PWD '.tools/tauri-windows-build.json'
 $taskBuildConfig = @{ bundle = @{ active = [bool]$Installer; targets = @('nsis'); resources = $taskResources } }
 if ($UpdaterConfig) {
-    $taskBuildConfig.bundle.createUpdaterArtifacts = $true
+    $taskBuildConfig.bundle.createUpdaterArtifacts = !$DeferUpdaterSigning
     $taskBuildConfig.plugins = @{ updater = $taskUpdater }
 }
 $taskJson = $taskBuildConfig | ConvertTo-Json -Depth 8

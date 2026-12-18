@@ -1,4 +1,4 @@
-"""Build natively and assemble a shared GitHub draft without running Actions."""
+"""Trigger tagged releases, stage native packages and manage GitHub drafts."""
 import argparse
 import hashlib
 import json
@@ -28,6 +28,23 @@ def source_state():
         raise ValueError('Commit sorgente non valido.')
     dirty = bool(run('git', 'status', '--porcelain', '--untracked-files=normal', capture=True).stdout.strip())
     return commit, dirty
+
+
+def push_tag(commit, dirty):
+    if dirty:
+        raise ValueError('Committa le modifiche e fai push su main prima di creare il tag.')
+    tag = 'v' + release.version()
+    remote = run('git', 'ls-remote', '--exit-code', 'origin', 'refs/heads/main', capture=True)
+    if remote.stdout.split()[0] != commit:
+        raise ValueError('Il commit locale deve coincidere con origin/main prima della release.')
+    ref = f'refs/tags/{tag}'
+    if run('git', 'tag', '--list', tag, capture=True).stdout.strip():
+        if run('git', 'rev-list', '-1', ref, capture=True).stdout.strip() != commit:
+            raise ValueError(f'Il tag locale {tag} punta a un altro commit.')
+    else:
+        run('git', 'tag', tag, commit)
+    run('git', 'push', 'origin', ref)
+    print(f'Tag {tag} su origin. Stato della release: https://github.com/{REPOSITORY}/actions/workflows/release.yml')
 
 
 def native_platform():
@@ -182,15 +199,31 @@ def build(args, commit, dirty):
     after_commit, after_dirty = source_state()
     if after_commit != commit or (not dirty and after_dirty):
         raise ValueError('I sorgenti sono cambiati durante la compilazione: ricompila prima di raccogliere o caricare i pacchetti.')
+    stage_package(commit, target, dirty or after_dirty)
+    if args.upload: upload(commit, target, publish_now=True) if getattr(args, 'publish_now', False) else upload(commit, target)
+
+
+def stage_package(commit, target, dirty):
     release.ASSETS = package_folder(commit, target)
     release.collect(target)
     file = release.ASSETS / f'update-{target}.json'
     metadata = json.loads(file.read_text(encoding='utf-8'))
-    metadata.update(source_commit=commit, source_dirty=dirty or after_dirty,
+    metadata.update(source_commit=commit, source_dirty=dirty,
                     sha256={name: digest(release.ASSETS / name) for name in asset_names(target)})
     file.write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
     print(f'Pacchetti locali: {release.ASSETS}', flush=True)
-    if args.upload: upload(commit, target, publish_now=True) if getattr(args, 'publish_now', False) else upload(commit, target)
+
+
+def publish_windows_tag(commit, tag):
+    release.validate(tag)
+    remote = release.gh('api', f'repos/{REPOSITORY}/commits/{tag}', '--jq', '.sha')
+    if remote.stdout.strip() != commit:
+        raise ValueError('Il tag remoto non punta più al commit compilato.')
+    target = 'windows-x86_64'
+    stage_package(commit, target, False)
+    validate_package(release.ASSETS, target, commit)
+    draft(commit, create=True)
+    release.publish(tag, platforms=[target])
 
 
 def publish(commit, targets, allow_published=False):
@@ -261,6 +294,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('version', help='Allinea la nuova versione prima del commit').add_argument('version')
+    commands.add_parser('tag', help='Invia il tag della versione corrente per avviare GitHub Actions')
+    commands.add_parser('publish-windows-tag', help='Pubblica il pacchetto firmato da GitHub Actions').add_argument('tag')
     commands.add_parser('ship', help='Un comando: compila e pubblica questo sistema, oppure lo aggiunge alla stessa release già pubblicata')
     builder = commands.add_parser('build', help='Compila il pacchetto per questo computer')
     builder.add_argument('--upload', action='store_true', help='Carica il pacchetto nella bozza pubblica dopo la build')
@@ -275,9 +310,11 @@ def main():
     release.release_repository()
     release.validate('v' + release.version())
     commit, dirty = source_state()
-    if args.command == 'ship': ship(commit, dirty)
+    if args.command == 'tag': push_tag(commit, dirty)
+    elif args.command == 'ship': ship(commit, dirty)
     elif args.command == 'build': build(args, commit, dirty)
     elif dirty: raise ValueError('Committa e fai push dei sorgenti senza tag prima di caricare o pubblicare.')
+    elif args.command == 'publish-windows-tag': publish_windows_tag(commit, args.tag)
     elif args.command == 'upload': upload(commit, native_platform())
     else: publish(commit, args.platforms)
 

@@ -21,12 +21,15 @@ const candidates = windows
   ? [[path.join(root, '.tools/engine/venv/Scripts/python.exe')], ['py', '-3.12'], ['python']]
   : [[path.join(macVenv, 'python')], ['python3.12'], ['python3']];
 let python;
+const tagging = process.argv[2] === 'tag';
+const pythonCheck = tagging ? 'import tomllib' : 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 12) else 1)';
 for (const command of candidates) {
-  const result = spawnSync(command[0], [...command.slice(1), '-c', 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 12) else 1)'], { cwd: root, env, windowsHide: true, stdio: 'ignore' });
+  const result = spawnSync(command[0], [...command.slice(1), '-c', pythonCheck], { cwd: root, env, windowsHide: true, stdio: 'ignore' });
   if (!result.error && result.status === 0) { python = command; break; }
 }
 if (!python) {
-  console.error('Serve Python 3.12 per preparare i pacchetti. Installa Python 3.12 oppure usa l’ambiente locale .tools del progetto.');
+  console.error(tagging ? 'Serve Python 3.11 o successivo per verificare la versione.' :
+    'Serve Python 3.12 per preparare i pacchetti. Installa Python 3.12 oppure usa l’ambiente locale .tools del progetto.');
   process.exit(1);
 }
 const result = spawnSync(python[0], [...python.slice(1), 'scripts/local-release.py', ...process.argv.slice(2)], { cwd: root, env, windowsHide: true, stdio: 'inherit' });

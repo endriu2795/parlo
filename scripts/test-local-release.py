@@ -55,6 +55,64 @@ class LocalReleaseTests(unittest.TestCase):
         (folder / f'update-{target}.json').write_text(json.dumps(metadata))
         return metadata
 
+    def test_release_pushes_only_the_version_tag_after_main_is_up_to_date(self):
+        def git(*args, **kwargs):
+            output = COMMIT + '\trefs/heads/main\n' if args[1] == 'ls-remote' else ''
+            return CompletedProcess(args, 0, output, '')
+
+        with patch.object(local, 'run', side_effect=git) as commands, patch('builtins.print'):
+            local.push_tag(COMMIT, False)
+        self.assertEqual(commands.call_args_list[-2].args, ('git', 'tag', 'v0.2.3', COMMIT))
+        self.assertEqual(commands.call_args.args, ('git', 'push', 'origin', 'refs/tags/v0.2.3'))
+
+    def test_tag_rejects_dirty_tree_outdated_main_and_conflicting_tag(self):
+        with patch.object(local, 'run') as commands:
+            with self.assertRaises(ValueError): local.push_tag(COMMIT, True)
+            commands.assert_not_called()
+        for replies in [['b' * 40], [COMMIT, 'v0.2.3', 'b' * 40]]:
+            with patch.object(local, 'run', side_effect=[CompletedProcess([], 0, value) for value in replies]):
+                with self.assertRaises(ValueError): local.push_tag(COMMIT, False)
+
+    def test_tag_workflow_refuses_moved_tag_before_creating_a_draft(self):
+        with patch.object(release, 'gh', return_value=CompletedProcess([], 0, 'b' * 40)) as network:
+            with self.assertRaisesRegex(ValueError, 'tag remoto'):
+                local.publish_windows_tag(COMMIT, 'v0.2.3')
+            self.assertEqual(network.call_count, 1)
+
+    def test_tag_uploads_signed_windows_package_and_update_metadata_before_publishing(self):
+        folder = self.root / 'src-tauri/target/release/bundle/nsis'
+        folder.mkdir(parents=True)
+        (folder / 'PARLO_0.2.3_x64-setup.exe').write_bytes(b'synthetic installer')
+        (folder / 'PARLO_0.2.3_x64-setup.exe.sig').write_text('signature')
+        tag = 'v0.2.3'
+        changes = []
+
+        def github(*args, **kwargs):
+            if args[0] == 'api':
+                return CompletedProcess([], 0, COMMIT)
+            if args[:2] == ('repo', 'view'):
+                data = {'visibility': 'PUBLIC'}
+            elif args[:2] == ('release', 'view'):
+                data = {'tagName': 'v0.2.2'} if args[2] == '--repo' else {
+                    'isDraft': True, 'body': f'<!-- parlo-source:{COMMIT} -->', 'assets': []}
+            elif args[:2] == ('release', 'upload'):
+                changes.append('upload')
+                self.assertEqual({Path(item).name for item in args[6:]}, set(local.asset_names(TARGETS[0]) +
+                    ['update-windows-x86_64.json', 'latest.json']))
+                manifest = json.loads(Path(args[-1]).read_text())
+                self.assertEqual(manifest['platforms'][TARGETS[0]]['signature'], 'signature')
+                data = {}
+            elif args[:2] == ('release', 'edit'):
+                changes.append('publish')
+                data = {}
+            else:
+                self.fail(args)
+            return CompletedProcess([], 0, json.dumps(data))
+
+        with patch.object(release, 'gh', side_effect=github), patch('builtins.print'):
+            local.publish_windows_tag(COMMIT, tag)
+        self.assertEqual(changes, ['upload', 'publish'])
+
     def test_changed_binary_or_mixed_commit_is_rejected_before_upload(self):
         target = TARGETS[0]
         folder = local.package_folder(COMMIT, target)

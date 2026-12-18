@@ -11,7 +11,7 @@
     "desktop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1",
     "desktop:build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1",
     "desktop:installer": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Installer",
-    "release": "node scripts/local-release.mjs ship",
+    "release": "node scripts/local-release.mjs tag",
     "release:local": "node scripts/local-release.mjs build",
     "release:version": "node scripts/local-release.mjs version",
     "release:upload": "node scripts/local-release.mjs upload",

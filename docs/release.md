@@ -1,37 +1,40 @@
 # Release Guide (Maintainers)
 
-Steps for publishing official releases on [endriu2795/parlo](https://github.com/endriu2795/parlo). For custom fork installers, see [CONTRIBUTING.md](../CONTRIBUTING.md#installers-and-forks).
+The [Release workflow](../.github/workflows/release.yml) runs when a stable tag such as `v0.3.32` is pushed to [endriu2795/parlo](https://github.com/endriu2795/parlo). Git can use SSH for both pushes. GitHub Actions provides a temporary token for publishing. For custom fork installers, see [CONTRIBUTING.md](../CONTRIBUTING.md#installers-and-forks).
 
-## 1. Prepare the version
+## One-time setup
 
-1. Work from a clean clone of `main` with a GitHub account authorized to publish releases (`gh auth login`).
-2. Keep the Tauri updater signing key at `.tools/updater/parlo.key` or set `TAURI_SIGNING_PRIVATE_KEY` in your environment (the matching public key is in `scripts/official-updater.json`).
-3. Bump the version, commit, and push to `main`:
+1. In GitHub **Settings → Environments**, create the environment `release`. Restrict deployments to selected tags matching `v*`.
+2. Add the environment secret `TAURI_SIGNING_PRIVATE_KEY` with the full contents of the existing Tauri updater key (`.tools/updater/presentio.key` or `.tools/updater/parlo.key`). It must match the public key in `scripts/official-updater.json`. Keep the SSH key on your computer.
+3. If the Tauri key has a password, add `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Omit this secret for an empty password.
+
+## Publish Windows x64
+
+Before publishing binaries, verify all items in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). Prepare the version, commit the changes and push to `main`.
 
 ```sh
 npm run release:version -- <VERSION>
+git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
+git commit -m "Release <VERSION>"
+git push origin main
 ```
 
-## 2. Build & upload Windows x64
-
-Ensure the [Windows prerequisites](../CONTRIBUTING.md#windows-x64) and Vulkan runtime are ready, then run:
+Once CI passes, create and push the version tag from a clean checkout matching `origin/main`.
 
 ```sh
 npm run release
 ```
 
-> Until an Authenticode certificate is configured, mention in the release notes that the Windows installer is unsigned and SmartScreen may warn or block it depending on local policy.
+The equivalent manual commands are `git tag v<VERSION>` and `git push origin refs/tags/v<VERSION>`. Use either method once.
 
-## 3. Build & upload macOS
+The Windows runner builds the Vulkan runtime and NSIS installer. A separate job signs the update, verifies the signature against the official public key, and publishes the installer, signature, platform metadata and `latest.json`. Windows Authenticode signing is separate.
 
-Once Developer ID signing and notarization are configured, build from the **same commit** as Windows:
+If a job fails, fix the configuration and select **Re-run failed jobs** in Actions. For a source change, commit a new version and push its tag. Published binaries are never replaced.
+
+## Optional macOS packages
+
+The Mac maintainer can add packages from the **same commit** using the existing local signing key and an authenticated GitHub CLI.
 
 ```sh
 bash scripts/pubblica-mac.command
 ```
-
-## 4. Publish
-
-The release scripts upload packages to [GitHub Releases](https://github.com/endriu2795/parlo/releases) and update the Tauri updater manifest. Platform builds can be attached to the same release tag separately.
-
-Before publishing binaries, verify all items in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md#redistributing-installers).

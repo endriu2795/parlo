@@ -52,6 +52,9 @@ def validate(tag):
     cargo = tomllib.loads((ROOT / 'src-tauri/Cargo.toml').read_text(encoding='utf-8'))
     if cargo['package']['version'] != expected:
         raise ValueError('Versione Cargo.toml diversa dal tag.')
+    lock = tomllib.loads((ROOT / 'src-tauri/Cargo.lock').read_text(encoding='utf-8'))
+    if not any(pkg['name'] == cargo['package']['name'] and pkg['version'] == expected for pkg in lock['package']):
+        raise ValueError('Versione Cargo.lock diversa dal tag.')
     print(f'Versione {expected} pronta per la pubblicazione.')
 
 
@@ -136,7 +139,7 @@ def publish(tag, platforms=PLATFORMS, upload_packages=True, allow_existing=False
             'url': f'https://github.com/{repository}/releases/download/{tag}/{quote(name)}',
             'signature': fragment['signature'],
         }
-        files += [package, ASSETS / f'{name}.sig']
+        files += [package, ASSETS / f'{name}.sig', ASSETS / f'update-{platform}.json']
         if platform.startswith('darwin-'):
             dmg = ASSETS / f'PARLO_{version()}_{platform}.dmg'
             if not dmg.is_file() or not dmg.stat().st_size:
