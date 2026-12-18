@@ -27,6 +27,12 @@ if (!$taskShader.Contains('#define GGML_RTE_GLSL')) {
 $taskBuild = Join-Path $taskRoot '.tools/whisper-cpp-build'
 & $taskCmake -S $taskSource -B $taskBuild -G 'Visual Studio 17 2022' -A x64 "-DVulkan_INCLUDE_DIR:PATH=$taskVulkanInclude" "-DVulkan_LIBRARY:FILEPATH=$taskVulkanLibrary" "-DVulkan_GLSLC_EXECUTABLE:FILEPATH=$taskVulkanCompiler" -DGGML_VULKAN=ON -DGGML_NATIVE=OFF -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON
 if ($LASTEXITCODE -ne 0) { throw 'Configurazione Vulkan fallita' }
+# CMake may use VS 2022 while vswhere -latest returns a newer installation.
+$taskInstance = Select-String -LiteralPath (Join-Path $taskBuild 'CMakeCache.txt') -Pattern '^CMAKE_GENERATOR_INSTANCE:INTERNAL=(.+)$'
+$taskVsPaths = @($taskVs)
+if ($taskInstance) { $taskVsPaths = @($taskInstance.Matches[0].Groups[1].Value, $taskVs) }
+$taskDllDirs = & (Join-Path $PSScriptRoot 'find-msvc-runtime.ps1') -VisualStudioPaths $taskVsPaths
+Write-Host "Runtime MSVC x64: $($taskDllDirs -join ', ')"
 $taskLog = Join-Path $taskBuild 'vulkan-build.log'
 & $taskCmake --build $taskBuild --config Release --target whisper-cli --parallel $Jobs -- "/flp:logfile=$taskLog;verbosity=normal;encoding=UTF-8"
 $taskExit = $LASTEXITCODE
@@ -40,9 +46,7 @@ if ($taskExit -ne 0) {
 $taskRuntime = Join-Path $taskRoot 'engine/runtime/win-x64-vulkan'
 New-Item -ItemType Directory -Path $taskRuntime -Force | Out-Null
 Get-ChildItem -LiteralPath (Join-Path $taskBuild 'bin/Release') -File | Where-Object { $_.Extension -eq '.dll' -or $_.Name -eq 'whisper-cli.exe' } | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $taskRuntime -Force }
-$taskRedist = Get-ChildItem -LiteralPath (Join-Path $taskVs 'VC/Redist/MSVC') -Directory | Where-Object Name -match '^14\.' | Sort-Object Name -Descending | Select-Object -First 1
-foreach ($taskComponent in @('Microsoft.VC143.CRT', 'Microsoft.VC143.OpenMP')) {
-    $taskDlls = Join-Path $taskRedist.FullName "x64/$taskComponent"
+foreach ($taskDlls in $taskDllDirs) {
     Get-ChildItem -LiteralPath $taskDlls -Filter '*.dll' -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $taskRuntime -Force }
 }
 Copy-Item -LiteralPath (Join-Path $taskSource 'LICENSE') -Destination (Join-Path $taskRuntime 'LICENSE-whisper.txt') -Force
