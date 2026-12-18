@@ -30,11 +30,12 @@ jobs:
       - run: rustup default stable
       - run: npm ci --no-audit --no-fund
       - name: Prepare Vulkan and whisper.cpp
+        id: vulkan
         run: |
           $sdk = Join-Path $env:RUNNER_TEMP 'VulkanSDK'
           $installer = Join-Path $env:RUNNER_TEMP 'vulkansdk.exe'
-          Invoke-WebRequest 'https://sdk.lunarg.com/sdk/download/1.4.370.0/windows/vulkansdk-windows-X64-1.4.370.0.exe' -OutFile $installer
-          if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne '05b984f7279c82b5e4cee9db326ade1f759230fa07a37f5f1f486f158f3a4102') {
+          Invoke-WebRequest 'https://sdk.lunarg.com/sdk/download/1.4.363.0/windows/vulkansdk-windows-X64-1.4.363.0.exe' -OutFile $installer
+          if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne '94a82d378f7a5e3e54c9db7d2fb7016af136e14ac0a18dbf0f2f67a36352d141') {
             throw 'Vulkan SDK checksum mismatch'
           }
           $process = Start-Process -FilePath $installer -ArgumentList @('--root', $sdk, '--accept-licenses', '--default-answer', '--confirm-command', 'install') -Wait -PassThru -WindowStyle Hidden
@@ -47,7 +48,16 @@ jobs:
           }
           Expand-Archive -LiteralPath $archive -DestinationPath .tools
           Rename-Item -LiteralPath ".tools/whisper.cpp-$commit" -NewName 'whisper.cpp-1.8.3'
-          ./scripts/build-whisper-cpp.ps1 -VulkanSdk $sdk
+          ./scripts/build-whisper-cpp.ps1 -VulkanSdk $sdk -Jobs 2 -SerialShaders
+      - name: Save Vulkan compiler log
+        if: failure() && steps.vulkan.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vulkan-build-log
+          path: .tools/whisper-cpp-build/vulkan-build.log
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
       - run: python scripts/release.py configure-updater
       - name: Build the Windows installer with the official update feed
         run: ./scripts/build.ps1 -Installer -BuildPython (Get-Command python.exe).Source -UpdaterConfig .tools/updater/official.json -DeferUpdaterSigning

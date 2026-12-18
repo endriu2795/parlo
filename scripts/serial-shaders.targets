@@ -1,0 +1,8 @@
+<Project>
+  <!-- Each shader generator already runs several glslc processes internally. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'ggml-vulkan'">
+    <CustomBuild Update="@(CustomBuild)">
+      <BuildInParallel>false</BuildInParallel>
+    </CustomBuild>
+  </ItemGroup>
+</Project>
