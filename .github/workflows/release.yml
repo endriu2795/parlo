@@ -48,7 +48,7 @@ jobs:
           }
           Expand-Archive -LiteralPath $archive -DestinationPath .tools
           Rename-Item -LiteralPath ".tools/whisper.cpp-$commit" -NewName 'whisper.cpp-1.8.3'
-          ./scripts/build-whisper-cpp.ps1 -VulkanSdk $sdk -Jobs 2 -SerialShaders
+          ./scripts/build-whisper-cpp.ps1 -VulkanSdk $sdk
       - name: Save Vulkan compiler log
         if: failure() && steps.vulkan.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

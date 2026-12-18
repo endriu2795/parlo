@@ -1,4 +1,4 @@
-param([string]$VulkanSdk = '', [int]$Jobs = 4, [switch]$SerialShaders)
+param([string]$VulkanSdk = '', [int]$Jobs = 4)
 $ErrorActionPreference = 'Stop'
 $taskRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location -LiteralPath $taskRoot
@@ -18,15 +18,17 @@ $taskCmake = Join-Path $taskVs 'Common7/IDE/CommonExtensions/Microsoft/CMake/CMa
 if (!(Test-Path -LiteralPath $taskCmake)) { $taskCmake = 'cmake' }
 $taskSource = Join-Path $taskRoot '.tools/whisper.cpp-1.8.3'
 if (!(Test-Path -LiteralPath (Join-Path $taskSource 'CMakeLists.txt'))) { throw 'Scarica prima i sorgenti ufficiali whisper.cpp v1.8.3 in .tools/whisper.cpp-1.8.3.' }
+# whisper.cpp 1.8.3 includes rte.glsl twice in SET_ROWS. Emit RoundingModeRTE only once.
+$taskRte = Join-Path $taskSource 'ggml/src/ggml-vulkan/vulkan-shaders/rte.glsl'
+$taskShader = [IO.File]::ReadAllText($taskRte)
+if (!$taskShader.Contains('#define GGML_RTE_GLSL')) {
+    [IO.File]::WriteAllText($taskRte, "#ifndef GGML_RTE_GLSL`n#define GGML_RTE_GLSL`n$taskShader`n#endif`n")
+}
 $taskBuild = Join-Path $taskRoot '.tools/whisper-cpp-build'
 & $taskCmake -S $taskSource -B $taskBuild -G 'Visual Studio 17 2022' -A x64 "-DVulkan_INCLUDE_DIR:PATH=$taskVulkanInclude" "-DVulkan_LIBRARY:FILEPATH=$taskVulkanLibrary" "-DVulkan_GLSLC_EXECUTABLE:FILEPATH=$taskVulkanCompiler" -DGGML_VULKAN=ON -DGGML_NATIVE=OFF -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON
 if ($LASTEXITCODE -ne 0) { throw 'Configurazione Vulkan fallita' }
 $taskLog = Join-Path $taskBuild 'vulkan-build.log'
-$taskOptions = @("/flp:logfile=$taskLog;verbosity=normal;encoding=UTF-8")
-if ($SerialShaders) {
-    $taskOptions += "/p:ForceImportAfterCppTargets=$PSScriptRoot\serial-shaders.targets"
-}
-& $taskCmake --build $taskBuild --config Release --target whisper-cli --parallel $Jobs -- @taskOptions
+& $taskCmake --build $taskBuild --config Release --target whisper-cli --parallel $Jobs -- "/flp:logfile=$taskLog;verbosity=normal;encoding=UTF-8"
 $taskExit = $LASTEXITCODE
 if ($taskExit -ne 0) {
     if (Test-Path -LiteralPath $taskLog) {
